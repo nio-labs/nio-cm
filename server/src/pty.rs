@@ -203,7 +203,7 @@ impl PtyManager {
             let child_ref = child.clone();
             std::thread::spawn(move || {
                 let mut reader = reader;
-                let mut buf = [0u8; 4096];
+                let mut buf = [0u8; 32768];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
@@ -317,6 +317,7 @@ impl PtyManager {
             session
                 .writer
                 .write_all(data.as_bytes())
+                .and_then(|_| session.writer.flush())
                 .map_err(|e| format!("Write error: {}", e))?;
             Ok(())
         } else {
