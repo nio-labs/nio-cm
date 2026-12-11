@@ -326,7 +326,7 @@ onMounted(async () => {
       if (fitAddon && term) {
         fitTerminalAndNotifyPty()
       }
-    }, 60)
+    }, 120)
   })
 
   resizeObserver.observe(terminalEl.value)
