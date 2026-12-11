@@ -251,8 +251,14 @@ onMounted(async () => {
   // Listen for terminal output
   unbindOutput = ws.onEvent('pty_output', (payload) => {
     if (payload.sessionId === props.pane.sessionId && term) {
-      if (isStarting.value && payload.data && payload.data.length > 0) {
-        isStarting.value = false
+      if (isStarting.value && payload.data) {
+        const visible = payload.data
+          .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+          .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+          .trim()
+        if (visible.length > 0) {
+          isStarting.value = false
+        }
       }
       if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
         nioExitWasInterrupted = true
