@@ -84,6 +84,7 @@ const isZoomed = computed(() => gridStore.zoomedPaneId === props.pane.id)
 const showCwdModal = ref(false)
 const showPaneMenu = ref(false)
 const isFooterCollapsed = ref(false)
+const isStarting = ref(true)
 const paneMenuRoot = ref<HTMLElement | null>(null)
 const cwdInput = ref('')
 const cwdDirs = ref<string[]>([])
@@ -250,6 +251,9 @@ onMounted(async () => {
   // Listen for terminal output
   unbindOutput = ws.onEvent('pty_output', (payload) => {
     if (payload.sessionId === props.pane.sessionId && term) {
+      if (isStarting.value && payload.data && payload.data.length > 0) {
+        isStarting.value = false
+      }
       if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
         nioExitWasInterrupted = true
       }
@@ -283,12 +287,14 @@ onMounted(async () => {
         gridStore.closePane(props.pane.id)
         return
       }
+      isStarting.value = false
       term.write(`\r\n\x1b[90m[Process exited with code ${payload.code}]\x1b[0m\r\n`)
     }
   })
 
   // Wait for WS connection, then spawn PTY
   spawnPty = async () => {
+    isStarting.value = true
     await initialFontsReady
     const cols = term?.cols || 80
     const rows = term?.rows || 24
@@ -303,6 +309,7 @@ onMounted(async () => {
         rows,
       })
     } catch (e) {
+      isStarting.value = false
       term?.write(`\r\n\x1b[31mFailed to spawn PTY: ${e}\x1b[0m\r\n`)
     }
   }
@@ -433,6 +440,15 @@ function handleFocus() {
 
     <!-- Terminal Container -->
     <div class="flex-1 w-full h-full min-h-0 relative">
+      <div
+        v-if="isStarting"
+        class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+      >
+        <div class="flex items-center gap-2 rounded-md border border-border/60 bg-card/80 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
+          <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary/30 border-t-primary"></span>
+          <span>{{ pane.shell === 'nio' ? 'Starting NioAI…' : 'Starting shell…' }}</span>
+        </div>
+      </div>
       <div
         ref="terminalEl"
         class="absolute inset-0 w-full h-full"
