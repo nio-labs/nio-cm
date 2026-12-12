@@ -206,7 +206,12 @@ impl PtyManager {
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "NioCM");
         cmd.env("NIOCM_MCP_URL", crate::handoff::mcp_url());
-        cmd.env("SHELL", &shell_path);
+        let is_real_shell = ["bash", "zsh", "sh", "fish"]
+            .iter()
+            .any(|s| shell_path.ends_with(s));
+        if !cfg!(windows) && is_real_shell {
+            cmd.env("SHELL", &shell_path);
+        }
         cmd.env("SHLVL", "1");
 
         let child = pair.slave.spawn_command(cmd).map_err(|e| {
