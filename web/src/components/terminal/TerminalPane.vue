@@ -141,16 +141,33 @@ const continueAgentOptions = computed(() => {
     .map((a) => ({ id: a.id, label: a.shortLabel, command: a.command }))
 })
 
-function extractTerminalContext(maxLines = 50, maxChars = 2400): string {
+function extractTerminalContext(maxLines = 40, maxChars = 1800): string {
   if (!term) return ''
   const buf = term.buffer.active
   const start = Math.max(0, buf.length - maxLines)
+  const noisePatterns = [
+    /^[\s─│╭╮╰╯┌┐└┘=]+$/,
+    /\? for shortcuts/i,
+    /esc to dismiss/i,
+    /Press Shift\+Tab/i,
+    /Queued \d+ · Enter queues/i,
+    /^\[BUILD\]|^\[PLAN\]|^\[ASK\]/,
+    /^Session ID\s*:/i,
+    /^Mode:\s*Build/i,
+    /^Approval:/i,
+    /^Project tools are available/i,
+    /^Type : or \/ for commands/i,
+    /^\[NioAI Bridge\]/i,
+  ]
   const lines: string[] = []
   for (let i = start; i < buf.length; i++) {
-    const line = buf.getLine(i)?.translateToString(true).trimEnd()
-    if (line) lines.push(line)
+    const raw = buf.getLine(i)?.translateToString(true).trimEnd()
+    if (!raw || !raw.trim()) continue
+    const trimmed = raw.trim()
+    if (noisePatterns.some((re) => re.test(trimmed))) continue
+    lines.push(trimmed)
   }
-  const joined = lines.join('\n')
+  const joined = lines.join(' | ')
   return joined.length > maxChars ? joined.slice(-maxChars) : joined
 }
 
@@ -161,14 +178,14 @@ async function continueToAgent(command: string) {
   const toLabel = settingsStore.agentLabelForCommand(command)
   const contextSnippet = extractTerminalContext()
   const handoffPrompt = contextSnippet
-    ? `Continue from ${fromLabel} in ${props.pane.cwd}. Recent session context:\n${contextSnippet}\n\nPlease continue from where we left off.`
-    : `Continue from ${fromLabel} in ${props.pane.cwd}.`
+    ? `Handoff from ${fromLabel} in ${props.pane.cwd}. Recent session context: ${contextSnippet}`
+    : ''
 
   try {
     await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
   } catch (_) {}
 
-  const bridgeArgs = command === 'nio'
+  const bridgeArgs = command === 'nio' || !handoffPrompt
     ? undefined
     : ['bridge', 'run', '--agent', command, '--goal', handoffPrompt]
   gridStore.switchPaneAgent(props.pane.id, command, bridgeArgs)
@@ -177,11 +194,11 @@ async function continueToAgent(command: string) {
   await nextTick()
   await spawnPty()
 
-  if (command === 'nio') {
+  if (command === 'nio' && handoffPrompt) {
     setTimeout(() => {
       ws.sendCommand('pty_write', {
         sessionId: props.pane.sessionId,
-        data: `${handoffPrompt.replace(/\r?\n/g, ' ')}\r`,
+        data: `${handoffPrompt}\r`,
       }).catch(() => {})
     }, 1500)
   }
