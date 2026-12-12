@@ -84,10 +84,12 @@ const isZoomed = computed(() => gridStore.zoomedPaneId === props.pane.id)
 const showCwdModal = ref(false)
 const showPaneMenu = ref(false)
 const showAgentMenu = ref(false)
+const showContinueMenu = ref(false)
 const isFooterCollapsed = ref(false)
 const isStarting = ref(true)
 const paneMenuRoot = ref<HTMLElement | null>(null)
 const agentMenuRoot = ref<HTMLElement | null>(null)
+const continueMenuRoot = ref<HTMLElement | null>(null)
 const cwdInput = ref('')
 const cwdDirs = ref<string[]>([])
 const cwdLoading = ref(false)
@@ -111,10 +113,13 @@ function closeMenuOnOutsidePointer(event: PointerEvent) {
   if (!agentMenuRoot.value?.contains(event.target as Node)) {
     showAgentMenu.value = false
   }
+  if (!continueMenuRoot.value?.contains(event.target as Node)) {
+    showContinueMenu.value = false
+  }
 }
 
-watch([showPaneMenu, showAgentMenu], ([paneOpen, agentOpen]) => {
-  if (paneOpen || agentOpen) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
+watch([showPaneMenu, showAgentMenu, showContinueMenu], ([paneOpen, agentOpen, continueOpen]) => {
+  if (paneOpen || agentOpen || continueOpen) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
   else window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
 })
 
@@ -129,6 +134,58 @@ const switchableAgentOptions = computed(() => {
   list.push({ id: 'bash', label: 'Standard Shell', command: 'bash' })
   return list
 })
+
+const continueAgentOptions = computed(() => {
+  return settingsStore.availableAgents
+    .filter((a) => a.id !== 'custom' && a.command !== props.pane.shell)
+    .map((a) => ({ id: a.id, label: a.shortLabel, command: a.command }))
+})
+
+function extractTerminalContext(maxLines = 50, maxChars = 2400): string {
+  if (!term) return ''
+  const buf = term.buffer.active
+  const start = Math.max(0, buf.length - maxLines)
+  const lines: string[] = []
+  for (let i = start; i < buf.length; i++) {
+    const line = buf.getLine(i)?.translateToString(true).trimEnd()
+    if (line) lines.push(line)
+  }
+  const joined = lines.join('\n')
+  return joined.length > maxChars ? joined.slice(-maxChars) : joined
+}
+
+async function continueToAgent(command: string) {
+  showContinueMenu.value = false
+  if (command === props.pane.shell) return
+  const fromLabel = settingsStore.agentLabelForCommand(props.pane.shell)
+  const toLabel = settingsStore.agentLabelForCommand(command)
+  const contextSnippet = extractTerminalContext()
+  const handoffPrompt = contextSnippet
+    ? `Continue from ${fromLabel} in ${props.pane.cwd}. Recent session context:\n${contextSnippet}\n\nPlease continue from where we left off.`
+    : `Continue from ${fromLabel} in ${props.pane.cwd}.`
+
+  try {
+    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
+  } catch (_) {}
+
+  const bridgeArgs = command === 'nio'
+    ? undefined
+    : ['bridge', 'run', '--agent', command, '--goal', handoffPrompt]
+  gridStore.switchPaneAgent(props.pane.id, command, bridgeArgs)
+  term?.reset()
+  term?.write(`\x1b[36m[NioAI Bridge] Continuing from ${fromLabel} -> ${toLabel}...\x1b[0m\r\n`)
+  await nextTick()
+  await spawnPty()
+
+  if (command === 'nio') {
+    setTimeout(() => {
+      ws.sendCommand('pty_write', {
+        sessionId: props.pane.sessionId,
+        data: `${handoffPrompt.replace(/\r?\n/g, ' ')}\r`,
+      }).catch(() => {})
+    }, 1500)
+  }
+}
 
 async function switchToAgent(command: string) {
   showAgentMenu.value = false
@@ -335,9 +392,10 @@ onMounted(async () => {
     const rows = term?.rows || 24
 
     try {
+      const isBridgeLaunch = props.pane.args?.[0] === 'bridge'
       await ws.sendCommand('pty_spawn', {
         sessionId: props.pane.sessionId,
-        shell: props.pane.shell,
+        shell: isBridgeLaunch ? 'nio' : props.pane.shell,
         args: props.pane.args,
         cwd: props.pane.cwd,
         cols,
@@ -537,6 +595,40 @@ function handleFocus() {
           <HugeiconsIcon :icon="FolderOpenIcon" class="mr-1 h-2.5 w-2.5 shrink-0" />
           {{ pane.cwd }}
         </button>
+
+        <div ref="continueMenuRoot" class="relative shrink-0">
+          <button
+            type="button"
+            @click.stop="showContinueMenu = !showContinueMenu"
+            @keydown.esc.stop="showContinueMenu = false"
+            title="Handoff & continue this session in another agent via NioAI Bridge"
+            :aria-expanded="showContinueMenu"
+            class="inline-flex h-4 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
+          >
+            <span>Continue to:</span>
+            <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
+          </button>
+
+          <div
+            v-if="showContinueMenu"
+            class="absolute bottom-full left-0 z-50 mb-1 min-w-36 rounded-md border border-border bg-card p-1 shadow-lg"
+            @pointerdown.stop
+            @click.stop
+          >
+            <div class="px-2 py-1 text-[9px] font-medium text-muted-foreground border-b border-border/60 mb-0.5">
+              NioAI Bridge handoff
+            </div>
+            <button
+              v-for="opt in continueAgentOptions"
+              :key="opt.id"
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="continueToAgent(opt.command)"
+            >
+              <span class="truncate">{{ opt.label }}</span>
+            </button>
+          </div>
+        </div>
       </div>
       <Button
         variant="ghost"
