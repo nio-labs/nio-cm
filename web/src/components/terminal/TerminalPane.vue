@@ -141,31 +141,45 @@ const continueAgentOptions = computed(() => {
     .map((a) => ({ id: a.id, label: a.shortLabel, command: a.command }))
 })
 
-function extractTerminalContext(maxLines = 40, maxChars = 1800): string {
+function extractTerminalContext(maxLines = 50, maxChars = 1800): string {
   if (!term) return ''
   const buf = term.buffer.active
   const start = Math.max(0, buf.length - maxLines)
   const noisePatterns = [
-    /^[\s─│╭╮╰╯┌┐└┘=]+$/,
+    /^[\s─│╭╮╰╯┌┐└┘┃=·•]+$/,
+    /^([>›❯$#]|🤖\s*(nio|queue|edit)>)$/i,
+    /^~$/,
     /\? for shortcuts/i,
     /esc to dismiss/i,
     /Press Shift\+Tab/i,
+    /Auto mode:/i,
+    /Antigravity CLI/i,
+    /Google AI (Pro|Ultra|Free)/i,
+    /Gemini \d/i,
     /Queued \d+ · Enter queues/i,
     /^\[BUILD\]|^\[PLAN\]|^\[ASK\]/,
     /^Session ID\s*:/i,
-    /^Mode:\s*Build/i,
+    /^Mode:\s*(Build|Plan|Ask)/i,
     /^Approval:/i,
     /^Project tools are available/i,
     /^Type : or \/ for commands/i,
     /^\[NioAI Bridge\]/i,
+    /^\S+@\S+\.\S+/,
   ]
   const lines: string[] = []
   for (let i = start; i < buf.length; i++) {
-    const raw = buf.getLine(i)?.translateToString(true).trimEnd()
-    if (!raw || !raw.trim()) continue
-    const trimmed = raw.trim()
-    if (noisePatterns.some((re) => re.test(trimmed))) continue
-    lines.push(trimmed)
+    const raw = buf.getLine(i)?.translateToString(true)
+    if (!raw) continue
+    // Strip box-drawing borders and collapse internal whitespace
+    const cleaned = raw
+      .replace(/^[│┃|\s]+|[│┃|\s]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!cleaned) continue
+    if (noisePatterns.some((re) => re.test(cleaned))) continue
+    if (lines[lines.length - 1] !== cleaned) {
+      lines.push(cleaned)
+    }
   }
   const joined = lines.join(' | ')
   return joined.length > maxChars ? joined.slice(-maxChars) : joined
