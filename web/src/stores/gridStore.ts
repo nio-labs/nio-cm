@@ -173,15 +173,21 @@ export const useGridStore = defineStore('grid', () => {
   }
 
   function switchAgentPaneToShell(id: string) {
+    switchPaneAgent(id, 'bash')
+  }
+
+  function switchPaneAgent(id: string, command: string) {
     const pane = activePanes.value.find((item) => item.id === id)
     if (!pane) return
 
-    pane.sessionId = `${id}-shell-${Date.now()}`
-    pane.shell = 'bash'
+    const isAgent = settingsStore.isAgentCommand(command)
+    const label = settingsStore.agentLabelForCommand(command)
+    pane.sessionId = `${id}-${command}-${Date.now()}`
+    pane.shell = command
     pane.args = undefined
-    pane.title = `Terminal #${pane.sequenceId}`
-    pane.status = 'idle'
-    pane.agentMetadata = undefined
+    pane.title = isAgent ? `${label} Agent #${pane.sequenceId}` : `Terminal #${pane.sequenceId}`
+    pane.status = isAgent ? 'agent' : 'idle'
+    pane.agentMetadata = command === 'nio' ? { model: 'kilo-auto', mode: 'build' } : undefined
   }
 
   function toggleZoom(id?: string) {
@@ -308,6 +314,7 @@ export const useGridStore = defineStore('grid', () => {
     setFocused,
     updatePaneCwd,
     switchAgentPaneToShell,
+    switchPaneAgent,
     toggleZoom,
     swapPanes,
     navigateSpatial,

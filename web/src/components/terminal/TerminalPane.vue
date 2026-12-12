@@ -83,9 +83,11 @@ const isZoomed = computed(() => gridStore.zoomedPaneId === props.pane.id)
 
 const showCwdModal = ref(false)
 const showPaneMenu = ref(false)
+const showAgentMenu = ref(false)
 const isFooterCollapsed = ref(false)
 const isStarting = ref(true)
 const paneMenuRoot = ref<HTMLElement | null>(null)
+const agentMenuRoot = ref<HTMLElement | null>(null)
 const cwdInput = ref('')
 const cwdDirs = ref<string[]>([])
 const cwdLoading = ref(false)
@@ -106,12 +108,39 @@ function closeMenuOnOutsidePointer(event: PointerEvent) {
   if (!paneMenuRoot.value?.contains(event.target as Node)) {
     showPaneMenu.value = false
   }
+  if (!agentMenuRoot.value?.contains(event.target as Node)) {
+    showAgentMenu.value = false
+  }
 }
 
-watch(showPaneMenu, (open) => {
-  if (open) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
+watch([showPaneMenu, showAgentMenu], ([paneOpen, agentOpen]) => {
+  if (paneOpen || agentOpen) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
   else window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
 })
+
+const switchableAgentOptions = computed(() => {
+  const list = settingsStore.availableAgents
+    .filter((a) => a.id !== 'custom')
+    .map((a) => ({ id: a.id, label: a.label, command: a.command }))
+  const customCmd = settingsStore.customAgentCommand.trim()
+  if (customCmd) {
+    list.push({ id: 'custom', label: `Custom (${customCmd})`, command: customCmd })
+  }
+  list.push({ id: 'bash', label: 'Standard Shell', command: 'bash' })
+  return list
+})
+
+async function switchToAgent(command: string) {
+  showAgentMenu.value = false
+  if (command === props.pane.shell) return
+  try {
+    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
+  } catch (_) {}
+  gridStore.switchPaneAgent(props.pane.id, command)
+  term?.reset()
+  await nextTick()
+  spawnPty()
+}
 
 async function fetchDirs(path: string) {
   cwdLoading.value = true
@@ -377,16 +406,45 @@ function handleFocus() {
       class="h-7 px-2.5 bg-card border-b border-border flex items-center justify-between text-xs shrink-0 select-none cursor-pointer"
       :class="{ 'bg-secondary/70': isFocused }"
     >
-      <div class="flex items-center gap-2 truncate flex-1 pr-2">
+      <div class="flex items-center gap-2 min-w-0 flex-1 pr-2">
         <!-- Index indicator -->
         <span class="font-mono text-[10px] text-muted-foreground shrink-0">#{{ pane.sequenceId }}</span>
 
-        <!-- Shell or Agent icon -->
-        <HugeiconsIcon :icon="Robot01Icon" v-if="pane.shell === 'nio'" class="w-3.5 h-3.5 text-primary shrink-0" />
-        <HugeiconsIcon :icon="CommandLineIcon" v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        <!-- Direct Agent / Shell Switcher -->
+        <div ref="agentMenuRoot" class="relative min-w-0">
+          <button
+            type="button"
+            @click.stop="showAgentMenu = !showAgentMenu"
+            @keydown.esc.stop="showAgentMenu = false"
+            title="Switch AI agent or shell for this pane"
+            :aria-expanded="showAgentMenu"
+            class="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 -mx-1.5 hover:bg-muted/70 transition-colors min-w-0 max-w-full"
+          >
+            <HugeiconsIcon :icon="Robot01Icon" v-if="settingsStore.isAgentCommand(pane.shell)" class="w-3.5 h-3.5 text-primary shrink-0" />
+            <HugeiconsIcon :icon="CommandLineIcon" v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <span class="font-normal text-[11px] truncate text-foreground">{{ pane.title }}</span>
+            <HugeiconsIcon :icon="ArrowDown01Icon" class="w-3 h-3 text-muted-foreground shrink-0" />
+          </button>
 
-        <!-- Title -->
-        <span class="font-normal text-[11px] truncate text-foreground shrink-0">{{ pane.title }}</span>
+          <div
+            v-if="showAgentMenu"
+            class="absolute left-0 top-full z-50 mt-1 min-w-44 rounded-md border border-border bg-card p-1 shadow-lg"
+            @pointerdown.stop
+            @click.stop
+          >
+            <button
+              v-for="opt in switchableAgentOptions"
+              :key="opt.id"
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-muted"
+              :class="pane.shell === opt.command ? 'bg-primary/10 text-primary font-medium' : 'text-foreground'"
+              @click="switchToAgent(opt.command)"
+            >
+              <span class="truncate">{{ opt.label }}</span>
+              <span v-if="pane.shell === opt.command" class="text-[10px]">✓</span>
+            </button>
+          </div>
+        </div>
 
       </div>
 
