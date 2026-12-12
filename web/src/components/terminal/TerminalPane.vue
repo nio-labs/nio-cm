@@ -201,7 +201,7 @@ async function continueToAgent(command: string) {
 
   const bridgeArgs = command === 'nio' || !handoffPrompt
     ? undefined
-    : ['bridge', 'run', '--agent', command, '--goal', handoffPrompt]
+    : ['bridge', 'run', '--interactive', '--agent', command, '--goal', handoffPrompt]
   gridStore.switchPaneAgent(props.pane.id, command, bridgeArgs)
   term?.reset()
   term?.write(`\x1b[36m[NioAI Bridge] Continuing from ${fromLabel} -> ${toLabel}...\x1b[0m\r\n`)
