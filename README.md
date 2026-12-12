@@ -35,7 +35,7 @@
 |---|---|---|---|
 | **macOS** | Apple Silicon (`aarch64`), Intel (`x86_64`) | `curl` installer, `.dmg` | `npx`, Binary, `curl --cli` |
 | **Linux** | `x86_64`, `aarch64` | `curl` installer, `.AppImage`, `.deb` | `npx`, Docker, Binary, `curl --cli` |
-| **Windows** | `x86_64` | `.exe` installer, `.msi` | `npx`, Binary (`.exe`) |
+| **Windows** | `x86_64`, `aarch64` | `.exe` installer, `.msi` | `npx`, Binary (`.exe`) |
 
 ---
 
