@@ -1,4 +1,4 @@
-use axum::{response::Json, extract::Path};
+use axum::{extract::Path, response::Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -240,11 +240,25 @@ pub async fn mcp_handler(Json(req): Json<Value>) -> Json<Value> {
                 }
                 "save_handoff" => {
                     let rec = save_handoff(
-                        args.get("data_id").and_then(Value::as_str).map(str::to_string),
-                        args.get("from_agent").and_then(Value::as_str).unwrap_or("unknown").to_string(),
-                        args.get("to_agent").and_then(Value::as_str).unwrap_or("unknown").to_string(),
-                        args.get("cwd").and_then(Value::as_str).unwrap_or("~").to_string(),
-                        args.get("context").and_then(Value::as_str).unwrap_or("").to_string(),
+                        args.get("data_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        args.get("from_agent")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown")
+                            .to_string(),
+                        args.get("to_agent")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown")
+                            .to_string(),
+                        args.get("cwd")
+                            .and_then(Value::as_str)
+                            .unwrap_or("~")
+                            .to_string(),
+                        args.get("context")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
                     );
                     Json(json!({
                         "jsonrpc": "2.0",
