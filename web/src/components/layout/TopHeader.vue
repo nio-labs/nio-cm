@@ -138,9 +138,9 @@ function saveEdit() {
 
     <AppModal v-if="showSettingsModal" title="Settings" description="Make your workspace feel right." @close="showSettingsModal = false">
       <template #icon><HugeiconsIcon :icon="Settings01Icon" class="w-4 h-4" /></template>
-          <div class="space-y-5">
+          <div class="space-y-4">
 
-            <div class="rounded-lg bg-muted/40 p-3 space-y-2">
+            <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
               <p class="font-medium text-foreground">Desktop app</p>
               <p v-if="isInstalled" class="text-muted-foreground">NioCM is installed.</p>
               <template v-else>
@@ -190,7 +190,10 @@ function saveEdit() {
 
             <!-- App & UI Scale -->
             <div class="space-y-2">
-              <label class="block font-medium text-foreground">Interface scale</label>
+              <div class="flex items-center justify-between">
+                <label class="font-medium text-foreground">Interface scale</label>
+                <span class="text-[11px] tabular-nums text-muted-foreground">{{ Math.round(settingsStore.uiScale * 100) }}%</span>
+              </div>
               <input 
                 type="range" 
                 min="0.75" 
@@ -200,7 +203,6 @@ function saveEdit() {
                 @input="settingsStore.setUiScale(parseFloat(($event.target as HTMLInputElement).value))"
                 class="w-full accent-primary cursor-pointer"
               />
-              <div class="text-[10px] text-muted-foreground text-right">{{ Math.round(settingsStore.uiScale * 100) }}%</div>
             </div>
 
             <!-- Terminal Font Size -->
@@ -232,7 +234,7 @@ function saveEdit() {
             </div>
 
             <!-- Terminal Toggles -->
-            <div class="space-y-3 rounded-lg bg-muted/40 p-3">
+            <div class="space-y-3 rounded-lg border border-border/60 bg-muted/40 p-3.5">
               <label class="flex items-center gap-2 cursor-pointer">
                 <input 
                   type="checkbox" 

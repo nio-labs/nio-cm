@@ -67,7 +67,7 @@ onUnmounted(() => previousFocus?.focus())
             <HugeiconsIcon :icon="Cancel01Icon" class="h-3.5 w-3.5" />
           </Button>
         </div>
-        <div class="px-5 py-5 text-xs overflow-y-auto min-h-0">
+        <div class="px-5 py-4 text-xs overflow-y-auto min-h-0 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border">
           <slot />
         </div>
         <div class="flex items-center justify-end gap-3 px-5 py-3 border-t border-border bg-muted/30 shrink-0">
