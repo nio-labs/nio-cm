@@ -85,17 +85,17 @@ function saveEdit() {
 
     <!-- Right: Actions & Settings -->
     <div class="flex items-center gap-1.5">
-      <!-- Add Nio Agent -->
+      <!-- Add Default AI Agent -->
       <Button 
         variant="default" 
         size="sm" 
-        @click="gridStore.addPane('nio')"
+        @click="gridStore.addAgentPane()"
         :disabled="gridStore.activePanes.length >= MAX_PANES"
-        title="Spawn NioAI Agent Pane (Alt+N)"
+        :title="`Spawn ${settingsStore.activeAgentLabel} Agent Pane (Alt+N)`"
         class="h-7 text-xs gap-1.5 font-normal"
       >
         <HugeiconsIcon :icon="Robot01Icon" class="w-3.5 h-3.5" />
-        <span>+ Nio Agent</span>
+        <span>+ {{ settingsStore.activeAgentLabel }}</span>
       </Button>
 
       <!-- Add Regular Shell -->
@@ -150,6 +150,32 @@ function saveEdit() {
               </template>
               <p v-if="installError" role="alert" class="text-destructive">{{ installError }}</p>
               <Button v-if="needRefresh" variant="outline" size="sm" @click="showSettingsModal = false; reviewUpdate()">Review available update</Button>
+            </div>
+
+            <!-- Default AI Agent Setting -->
+            <div class="space-y-2">
+              <label class="block font-medium text-foreground">Default AI agent</label>
+              <select
+                :value="settingsStore.defaultAgent"
+                @change="settingsStore.setDefaultAgent(($event.target as HTMLSelectElement).value)"
+                class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors"
+              >
+                <option
+                  v-for="a in settingsStore.availableAgents"
+                  :key="a.id"
+                  :value="a.id"
+                >
+                  {{ a.label }}
+                </option>
+              </select>
+              <input
+                v-if="settingsStore.defaultAgent === 'custom'"
+                type="text"
+                placeholder="CLI command (e.g. aider, goose, gemini)"
+                :value="settingsStore.customAgentCommand"
+                @input="settingsStore.setCustomAgentCommand(($event.target as HTMLInputElement).value)"
+                class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors"
+              />
             </div>
 
     <!-- Terminal theme Setting -->

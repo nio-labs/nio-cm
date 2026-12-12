@@ -69,7 +69,7 @@ export function useSpatialNav() {
         // Alt + N: ADD NEW PANE
         if (e.key.toLowerCase() === 'n') {
           e.preventDefault()
-          gridStore.addPane('nio')
+          gridStore.addAgentPane()
           return
         }
 

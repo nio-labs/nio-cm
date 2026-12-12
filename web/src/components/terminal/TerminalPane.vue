@@ -461,7 +461,7 @@ function handleFocus() {
       >
         <div class="flex items-center gap-2 rounded-md border border-border/60 bg-card/80 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
           <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary/30 border-t-primary"></span>
-          <span>{{ pane.shell === 'nio' ? 'Starting NioAI…' : 'Starting shell…' }}</span>
+          <span>{{ settingsStore.isAgentCommand(pane.shell) ? `Starting ${settingsStore.agentLabelForCommand(pane.shell)}…` : 'Starting shell…' }}</span>
         </div>
       </div>
       <div
@@ -475,9 +475,9 @@ function handleFocus() {
     <!-- Pane Footer -->
     <div v-if="!isFooterCollapsed" class="h-6 shrink-0 border-t border-border bg-muted/60 px-2 flex items-center justify-between gap-2 text-[10px]">
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
-        <span class="shrink-0 text-muted-foreground">{{ pane.shell === 'nio' ? 'Agent' : 'Shell' }}</span>
-        <Badge v-if="pane.shell === 'nio'" variant="outline" class="h-3.5 shrink-0 border-primary/40 bg-primary/10 px-1 text-[9px] text-primary">
-          NioAI
+        <span class="shrink-0 text-muted-foreground">{{ settingsStore.isAgentCommand(pane.shell) ? 'Agent' : 'Shell' }}</span>
+        <Badge v-if="settingsStore.isAgentCommand(pane.shell)" variant="outline" class="h-3.5 shrink-0 border-primary/40 bg-primary/10 px-1 text-[9px] text-primary">
+          {{ settingsStore.agentLabelForCommand(pane.shell) }}
         </Badge>
         <button
           type="button"

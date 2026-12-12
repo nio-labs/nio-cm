@@ -1,11 +1,29 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   getTerminalTheme,
   isTerminalThemeDark,
   TERMINAL_THEMES,
   type XtermTheme,
 } from '../composables/terminalThemes'
+
+export interface AgentOption {
+  id: string
+  label: string
+  shortLabel: string
+  command: string
+}
+
+export const AGENT_OPTIONS: AgentOption[] = [
+  { id: 'nio', label: 'NioAI (Default)', shortLabel: 'NioAI', command: 'nio' },
+  { id: 'agy', label: 'AGY (Antigravity)', shortLabel: 'AGY', command: 'agy' },
+  { id: 'codex', label: 'Codex CLI', shortLabel: 'Codex', command: 'codex' },
+  { id: 'claude', label: 'Claude Code', shortLabel: 'Claude', command: 'claude' },
+  { id: 'cline', label: 'Cline', shortLabel: 'Cline', command: 'cline' },
+  { id: 'opencode', label: 'OpenCode', shortLabel: 'OpenCode', command: 'opencode' },
+  { id: 'kilo', label: 'Kilo', shortLabel: 'Kilo', command: 'kilo' },
+  { id: 'custom', label: 'Custom command…', shortLabel: 'Agent', command: '' },
+]
 
 export interface FontFamilyOption {
   value: string
@@ -34,6 +52,8 @@ export const FONT_FAMILIES: FontFamilyOption[] = [
 export const DEFAULT_FONT = FONT_FAMILIES[0].value
 
 export const useSettingsStore = defineStore('settings', () => {
+  const defaultAgent = ref<string>('nio')
+  const customAgentCommand = ref<string>('')
   const terminalTheme = ref<string>('aurora-light')
   const fontFamily = ref<string>(DEFAULT_FONT)
   const terminalFontSize = ref<number>(12)
@@ -46,6 +66,12 @@ export const useSettingsStore = defineStore('settings', () => {
   if (saved) {
     try {
       const parsed = JSON.parse(saved)
+      if (parsed.defaultAgent) {
+        defaultAgent.value = parsed.defaultAgent
+      }
+      if (typeof parsed.customAgentCommand === 'string') {
+        customAgentCommand.value = parsed.customAgentCommand
+      }
       if (parsed.terminalTheme && parsed.terminalTheme !== 'match-ui') {
         terminalTheme.value = parsed.terminalTheme
       }
@@ -169,6 +195,8 @@ const THEME_ACCENTS: Record<string, string> = {
     localStorage.setItem(
       'niocm_settings',
       JSON.stringify({
+        defaultAgent: defaultAgent.value,
+        customAgentCommand: customAgentCommand.value,
         terminalTheme: terminalTheme.value,
         fontFamily: fontFamily.value,
         terminalFontSize: terminalFontSize.value,
@@ -218,6 +246,45 @@ const THEME_ACCENTS: Record<string, string> = {
     saveSettings()
   }
 
+  function setDefaultAgent(agentId: string) {
+    defaultAgent.value = agentId
+    saveSettings()
+  }
+
+  function setCustomAgentCommand(cmd: string) {
+    customAgentCommand.value = cmd
+    saveSettings()
+  }
+
+  const activeAgentCommand = computed(() => {
+    if (defaultAgent.value === 'custom') {
+      return customAgentCommand.value.trim() || 'nio'
+    }
+    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.command || 'nio'
+  })
+
+  const activeAgentLabel = computed(() => {
+    if (defaultAgent.value === 'custom') {
+      const cmd = customAgentCommand.value.trim()
+      return cmd || 'Custom Agent'
+    }
+    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.shortLabel || 'NioAI'
+  })
+
+  function isAgentCommand(shell?: string): boolean {
+    if (!shell) return false
+    if (shell === activeAgentCommand.value) return true
+    return AGENT_OPTIONS.some((a) => a.command && a.command === shell)
+  }
+
+  function agentLabelForCommand(shell?: string): string {
+    if (!shell) return 'Agent'
+    const matched = AGENT_OPTIONS.find((a) => a.command && a.command === shell)
+    if (matched) return matched.shortLabel
+    if (shell === activeAgentCommand.value) return activeAgentLabel.value
+    return shell
+  }
+
   function getActiveTerminalPalette(): XtermTheme {
     return getTerminalTheme(terminalTheme.value)
   }
@@ -227,6 +294,11 @@ const THEME_ACCENTS: Record<string, string> = {
   document.documentElement.style.fontSize = `${16 * uiScale.value}px`
 
   return {
+    defaultAgent,
+    customAgentCommand,
+    activeAgentCommand,
+    activeAgentLabel,
+    availableAgents: AGENT_OPTIONS,
     terminalTheme,
     fontFamily,
     terminalFontSize,
@@ -244,6 +316,10 @@ const THEME_ACCENTS: Record<string, string> = {
     setCursorBlink,
     setCopyOnSelect,
     setUiScale,
+    setDefaultAgent,
+    setCustomAgentCommand,
+    isAgentCommand,
+    agentLabelForCommand,
     getActiveTerminalPalette,
   }
 })

@@ -131,6 +131,35 @@ impl PtyManager {
             }
         }
 
+        let mut extra_prefix_args: Vec<String> = Vec::new();
+        #[cfg(windows)]
+        if !shell_path.eq_ignore_ascii_case("powershell.exe")
+            && !shell_path.eq_ignore_ascii_case("cmd.exe")
+            && !shell_path.ends_with(".exe")
+        {
+            if let Ok(out) = std::process::Command::new("where.exe")
+                .arg(&shell_path)
+                .output()
+            {
+                if out.status.success() {
+                    let first = String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty())
+                        .map(str::to_string);
+                    if let Some(found) = first {
+                        let lower = found.to_ascii_lowercase();
+                        if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                            extra_prefix_args = vec!["/C".to_string(), found];
+                            shell_path = "cmd.exe".to_string();
+                        } else {
+                            shell_path = found;
+                        }
+                    }
+                }
+            }
+        }
+
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -142,6 +171,9 @@ impl PtyManager {
             .map_err(|e| format!("Failed to open pty: {}", e))?;
 
         let mut cmd = CommandBuilder::new(&shell_path);
+        for prefix_arg in extra_prefix_args {
+            cmd.arg(prefix_arg);
+        }
 
         if let Some(arg_list) = args {
             for arg in arg_list {

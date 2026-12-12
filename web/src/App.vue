@@ -17,9 +17,9 @@ const { isOnline } = usePwa()
 onMounted(() => {
   ws.connect()
 
-  // Auto-spawn first Nio pane if session is empty
+  // Auto-spawn first default agent pane if session is empty
   if (gridStore.activePanes.length === 0) {
-    gridStore.addPane('nio', undefined, 'NioAI Agent #1')
+    gridStore.addAgentPane()
   }
 })
 </script>

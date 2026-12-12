@@ -2,12 +2,14 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { TerminalPane } from '../types'
 import { useSessionStore } from './sessionStore'
+import { useSettingsStore } from './settingsStore'
 
 export const MAX_PANES = 10
 const STORAGE_KEY = 'niocm_grid'
 
 export const useGridStore = defineStore('grid', () => {
   const sessionStore = useSessionStore()
+  const settingsStore = useSettingsStore()
 
   // Local map of session_id -> TerminalPane[]
   const sessionPanes = ref<Record<string, TerminalPane[]>>({})
@@ -113,7 +115,9 @@ export const useGridStore = defineStore('grid', () => {
     const count = activePanes.value.length + 1
     const sequenceId = Math.max(0, ...activePanes.value.map(p => p.sequenceId || 0)) + 1
     const id = `pane-${sId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-    const defaultTitle = title || (shell === 'nio' ? `NioAI Agent #${sequenceId}` : `Terminal #${sequenceId}`)
+    const isAgent = settingsStore.isAgentCommand(shell)
+    const agentLabel = settingsStore.agentLabelForCommand(shell)
+    const defaultTitle = title || (isAgent ? `${agentLabel} Agent #${sequenceId}` : `Terminal #${sequenceId}`)
 
     const newPane: TerminalPane = {
       id,
@@ -123,7 +127,7 @@ export const useGridStore = defineStore('grid', () => {
       shell,
       args,
       cwd: cwd || sessionStore.activeSession.cwd,
-      status: shell === 'nio' ? 'agent' : 'idle',
+      status: isAgent ? 'agent' : 'idle',
       agentMetadata: shell === 'nio' ? { model: 'kilo-auto', mode: 'build' } : undefined,
       createdAt: Date.now(),
     }
@@ -131,6 +135,10 @@ export const useGridStore = defineStore('grid', () => {
     activePanes.value.push(newPane)
     focusedPaneId.value = id
     return newPane
+  }
+
+  function addAgentPane(title?: string, cwd?: string): TerminalPane | null {
+    return addPane(settingsStore.activeAgentCommand, undefined, title, cwd)
   }
 
   function closePane(id: string) {
@@ -295,6 +303,7 @@ export const useGridStore = defineStore('grid', () => {
     focusedPaneId,
     zoomedPaneId,
     addPane,
+    addAgentPane,
     closePane,
     setFocused,
     updatePaneCwd,

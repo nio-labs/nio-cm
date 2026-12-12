@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGridStore } from '../../stores/gridStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import TerminalPane from './TerminalPane.vue'
 import Button from '../ui/Button.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, CommandLineIcon, AiSparklesIcon } from '@hugeicons/core-free-icons'
 
 const gridStore = useGridStore()
+const settingsStore = useSettingsStore()
 const gridElement = ref<HTMLElement | null>(null)
 const columnDividerPositions = ref<number[]>([])
 const rowDividerPositions = ref<Array<{ left: number; top: number; width: number }>>([])
@@ -250,11 +252,11 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
           <Button 
             variant="default" 
             size="sm" 
-            @click="gridStore.addPane('nio')"
+            @click="gridStore.addAgentPane()"
             class="gap-1.5 shadow-md"
           >
             <HugeiconsIcon :icon="AiSparklesIcon" class="w-3.5 h-3.5" />
-            Launch NioAI Agent
+            Launch {{ settingsStore.activeAgentLabel }} Agent
           </Button>
 
           <Button 
