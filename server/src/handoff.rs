@@ -74,10 +74,29 @@ pub fn save_handoff(
     if let Ok(mut map) = HANDOFF_STORE.lock() {
         map.insert(id.clone(), record.clone());
     }
+    let json_bytes = serde_json::to_vec_pretty(&record).ok();
     if let Some(dir) = handoffs_dir() {
         let _ = fs::create_dir_all(&dir);
-        if let Ok(json_bytes) = serde_json::to_vec_pretty(&record) {
-            let _ = fs::write(dir.join(format!("{id}.json")), json_bytes);
+        if let Some(ref bytes) = json_bytes {
+            let _ = fs::write(dir.join(format!("{id}.json")), bytes);
+        }
+    }
+    // Mirror inside the active workspace so agents with strict workspace sandboxes (e.g. OpenCode/Kilo)
+    // can read .nio/handoffs/<data_id>.json without external_directory permission errors.
+    let expanded_cwd = if record.cwd.starts_with('~') {
+        std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .map(|h| record.cwd.replacen('~', &h, 1))
+            .unwrap_or_else(|_| record.cwd.clone())
+    } else {
+        record.cwd.clone()
+    };
+    let cwd_path = std::path::Path::new(&expanded_cwd);
+    if cwd_path.is_dir() {
+        let local_dir = cwd_path.join(".nio").join("handoffs");
+        let _ = fs::create_dir_all(&local_dir);
+        if let Some(ref bytes) = json_bytes {
+            let _ = fs::write(local_dir.join(format!("{id}.json")), bytes);
         }
     }
     record
