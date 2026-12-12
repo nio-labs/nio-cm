@@ -146,7 +146,7 @@ function extractTerminalContext(maxLines = 40, maxChars = 800): string {
   const buf = term.buffer.active
   const start = Math.max(0, buf.length - maxLines)
   const noisePatterns = [
-    /^[\s─│╭╮╰╯┌┐└┘┃=·•]+$/,
+    /^[\s─│╭╮╰╯┌┐└┘┃▀▄█▌▐░▒▓╹╺╸=·•]+$/,
     /^([>›❯$#]|🤖\s*(nio|queue|edit)>)$/i,
     /^~$/,
     /\? for shortcuts/i,
@@ -168,6 +168,16 @@ function extractTerminalContext(maxLines = 40, maxChars = 800): string {
     /^✓\s*(Thought completed|Finished)/i,
     /^Handoff from .+ Recent session context:/i,
     /^\S+@\S+\.\S+/,
+    /ctrl\+p commands/i,
+    /Getting started/i,
+    /OpenCode includes free models/i,
+    /so you can start immediately/i,
+    /Connect from 75\+ providers/i,
+    /use other models, including/i,
+    /Claude, GPT, Gemini etc/i,
+    /Connect provider \/connect/i,
+    /^▣?\s*(Build|Plan)\s*·/i,
+    /^Ask anything/i,
   ]
   const lines: string[] = []
   let inThinking = false
