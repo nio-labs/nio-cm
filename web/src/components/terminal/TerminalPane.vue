@@ -232,7 +232,7 @@ async function continueToAgent(command: string) {
     handoffPrompt = dataId
       ? command === 'nio'
         ? `Continue task [handoff data_id=${dataId}] from ${fromLabel} in ${props.pane.cwd}. Call mcp__niocm__get_handoff(data_id="${dataId}") to load prior context.`
-        : `Continue task [handoff data_id=${dataId}] from ${fromLabel} in ${props.pane.cwd}. Read .nio/handoffs/${dataId}.json directly to load prior context (do not search the filesystem).`
+        : `Continue task [handoff data_id=${dataId}] from ${fromLabel} in ${props.pane.cwd || '~'}. Read ${(props.pane.cwd || '~').replace(/\/$/, '')}/.nio/handoffs/${dataId}.json directly to load prior context (do not search the filesystem).`
       : `Handoff from ${fromLabel} in ${props.pane.cwd}. Recent session context: ${contextSnippet}`
   }
 
