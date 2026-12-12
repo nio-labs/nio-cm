@@ -143,7 +143,7 @@ pub fn list_handoffs(limit: usize) -> Vec<HandoffRecord> {
             }
         }
     }
-    records.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    records.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
     records.truncate(limit);
     records
 }

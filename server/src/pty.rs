@@ -131,6 +131,7 @@ impl PtyManager {
             }
         }
 
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut extra_prefix_args: Vec<String> = Vec::new();
         #[cfg(windows)]
         if !shell_path.eq_ignore_ascii_case("powershell.exe")
