@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalPane } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
@@ -179,6 +180,7 @@ onMounted(async () => {
     cursorBlink: settingsStore.cursorBlink,
     cursorStyle: settingsStore.cursorStyle,
     theme: initialPalette,
+    customGlyphs: true,
     allowProposedApi: true,
   })
   
@@ -198,6 +200,13 @@ onMounted(async () => {
   term.unicode.activeVersion = '11'
 
   term.open(terminalEl.value)
+  try {
+    const webglAddon = new WebglAddon()
+    webglAddon.onContextLoss(() => webglAddon.dispose())
+    term.loadAddon(webglAddon)
+  } catch {
+    // Fallback to DOM renderer when WebGL2 is unavailable
+  }
   fitAddon.fit()
   const initialFontsReady = document.fonts.ready.then(fitTerminalAndNotifyPty)
 
