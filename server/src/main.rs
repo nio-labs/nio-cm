@@ -1,3 +1,4 @@
+mod handoff;
 mod nio_setup;
 mod pty;
 mod ws;
@@ -99,6 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let pty_manager = Arc::new(Mutex::new(PtyManager::new()));
+    handoff::set_server_port(port);
     let state = AppState {
         pty_manager: pty_manager.clone(),
     };
@@ -141,6 +143,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let router = Router::new()
         .route("/ws", get(ws_handler))
+        .route("/mcp", post(handoff::mcp_handler))
+        .route("/api/handoff/:id", get(handoff::get_handoff_http))
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))
         .fallback(move |uri: Uri| {

@@ -205,6 +205,7 @@ impl PtyManager {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "NioCM");
+        cmd.env("NIOCM_MCP_URL", crate::handoff::mcp_url());
         cmd.env("SHELL", &shell_path);
         cmd.env("SHLVL", "1");
 

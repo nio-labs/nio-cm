@@ -271,6 +271,18 @@ async fn handle_command(
                 }
             }))
         }
+        "save_handoff" => {
+            let from_agent = args["fromAgent"].as_str().unwrap_or("unknown").to_string();
+            let to_agent = args["toAgent"].as_str().unwrap_or("unknown").to_string();
+            let cwd = args["cwd"].as_str().unwrap_or("~").to_string();
+            let context = args["context"].as_str().unwrap_or("").to_string();
+            let data_id = args["dataId"].as_str().map(str::to_string);
+            let record = crate::handoff::save_handoff(data_id, from_agent, to_agent, cwd, context);
+            Ok(json!({
+                "data_id": record.data_id,
+                "mcp_url": crate::handoff::mcp_url()
+            }))
+        }
         "list_dirs" => {
             let path = args["path"].as_str().unwrap_or("/");
             let mut dirs = vec![];

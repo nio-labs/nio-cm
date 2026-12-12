@@ -206,9 +206,23 @@ async function continueToAgent(command: string) {
   const fromLabel = settingsStore.agentLabelForCommand(props.pane.shell)
   const toLabel = settingsStore.agentLabelForCommand(command)
   const contextSnippet = extractTerminalContext()
-  const handoffPrompt = contextSnippet
-    ? `Handoff from ${fromLabel} in ${props.pane.cwd}. Recent session context: ${contextSnippet}`
-    : ''
+  let handoffPrompt = ''
+  let dataId = ''
+
+  if (contextSnippet) {
+    try {
+      const saved = await ws.sendCommand('save_handoff', {
+        fromAgent: fromLabel,
+        toAgent: toLabel,
+        cwd: props.pane.cwd,
+        context: contextSnippet,
+      })
+      dataId = saved?.data_id || ''
+    } catch (_) {}
+    handoffPrompt = dataId
+      ? `Continue task [handoff data_id=${dataId}] from ${fromLabel} in ${props.pane.cwd}. Call niodb MCP get_handoff(data_id="${dataId}") to load prior context.`
+      : `Handoff from ${fromLabel} in ${props.pane.cwd}. Recent session context: ${contextSnippet}`
+  }
 
   try {
     await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
@@ -219,7 +233,8 @@ async function continueToAgent(command: string) {
     : ['bridge', 'run', '--interactive', '--agent', command, '--goal', handoffPrompt]
   gridStore.switchPaneAgent(props.pane.id, command, bridgeArgs)
   term?.reset()
-  term?.write(`\x1b[36m[NioAI Bridge] Continuing from ${fromLabel} -> ${toLabel}...\x1b[0m\r\n`)
+  const label = dataId ? `${dataId} (${fromLabel} -> ${toLabel})` : `${fromLabel} -> ${toLabel}`
+  term?.write(`\x1b[36m[NioAI Bridge] Continuing ${label}...\x1b[0m\r\n`)
   await nextTick()
   await spawnPty()
 
