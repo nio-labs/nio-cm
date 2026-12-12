@@ -411,14 +411,14 @@ function handleFocus() {
         <span class="font-mono text-[10px] text-muted-foreground shrink-0">#{{ pane.sequenceId }}</span>
 
         <!-- Direct Agent / Shell Switcher -->
-        <div ref="agentMenuRoot" class="relative min-w-0">
+        <div ref="agentMenuRoot" class="relative min-w-0 flex-1">
           <button
             type="button"
             @click.stop="showAgentMenu = !showAgentMenu"
             @keydown.esc.stop="showAgentMenu = false"
             title="Switch AI agent or shell for this pane"
             :aria-expanded="showAgentMenu"
-            class="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 -mx-1.5 hover:bg-muted/70 transition-colors min-w-0 max-w-full"
+            class="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted/70 transition-colors min-w-0 max-w-full"
           >
             <HugeiconsIcon :icon="Robot01Icon" v-if="settingsStore.isAgentCommand(pane.shell)" class="w-3.5 h-3.5 text-primary shrink-0" />
             <HugeiconsIcon :icon="CommandLineIcon" v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
