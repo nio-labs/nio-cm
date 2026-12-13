@@ -8,7 +8,7 @@ import { languages } from '@codemirror/language-data'
 import { tags } from '@lezer/highlight'
 import { showMinimap } from '@replit/codemirror-minimap'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Cancel01Icon, CodeIcon, FolderOpenIcon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, CodeIcon, File02Icon, Folder01Icon, Settings01Icon } from '@hugeicons/core-free-icons'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { useWebSocket } from '../../composables/useWebSocket'
@@ -40,13 +40,27 @@ const currentContent = ref('')
 const editorError = ref('')
 const saving = ref(false)
 const saveNotice = ref('')
-const showMap = ref(true)
+
+const EDITOR_PREFS_KEY = 'niocm_editor_prefs'
+let savedPrefs: { showMap?: boolean; autoSave?: boolean; wordWrap?: boolean } = {}
+try {
+  const raw = localStorage.getItem(EDITOR_PREFS_KEY)
+  if (raw) savedPrefs = JSON.parse(raw)
+} catch (_) {}
+
+const showMap = ref(savedPrefs.showMap ?? true)
+const autoSave = ref(savedPrefs.autoSave ?? false)
+const wordWrap = ref(savedPrefs.wordWrap ?? false)
+const showConfigPopover = ref(false)
+const configMenuRoot = ref<HTMLElement | null>(null)
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 
 const editorHost = ref<HTMLElement | null>(null)
 let editorView: EditorView | null = null
 const themeCompartment = new Compartment()
 const langCompartment = new Compartment()
 const minimapCompartment = new Compartment()
+const wrapCompartment = new Compartment()
 
 const isDirty = computed(() => currentContent.value !== savedContent.value)
 const activeFileName = computed(() => {
@@ -226,6 +240,7 @@ async function mountOrUpdateEditor() {
         themeCompartment.of(buildThemeExtension()),
         langCompartment.of(langExt),
         minimapCompartment.of(buildMinimapExtension(showMap.value)),
+        wrapCompartment.of(wordWrap.value ? EditorView.lineWrapping : []),
         keymap.of([
           {
             key: 'Mod-s',
@@ -239,6 +254,12 @@ async function mountOrUpdateEditor() {
           if (update.docChanged) {
             currentContent.value = update.state.doc.toString()
             saveNotice.value = ''
+            if (autoSave.value) {
+              if (autoSaveTimer) clearTimeout(autoSaveTimer)
+              autoSaveTimer = setTimeout(() => {
+                void saveFile()
+              }, 800)
+            }
           }
         }),
       ],
@@ -267,14 +288,57 @@ async function saveFile() {
   }
 }
 
+function saveEditorPrefs() {
+  try {
+    localStorage.setItem(
+      EDITOR_PREFS_KEY,
+      JSON.stringify({
+        showMap: showMap.value,
+        autoSave: autoSave.value,
+        wordWrap: wordWrap.value,
+      })
+    )
+  } catch (_) {}
+}
+
 function toggleMinimap() {
   showMap.value = !showMap.value
+  saveEditorPrefs()
   if (editorView) {
     editorView.dispatch({
       effects: minimapCompartment.reconfigure(buildMinimapExtension(showMap.value)),
     })
   }
 }
+
+function toggleAutoSave() {
+  autoSave.value = !autoSave.value
+  saveEditorPrefs()
+  if (autoSave.value && isDirty.value) {
+    void saveFile()
+  }
+}
+
+function toggleWordWrap() {
+  wordWrap.value = !wordWrap.value
+  saveEditorPrefs()
+  if (editorView) {
+    editorView.dispatch({
+      effects: wrapCompartment.reconfigure(wordWrap.value ? EditorView.lineWrapping : []),
+    })
+  }
+}
+
+function closeConfigOnOutsidePointer(event: PointerEvent) {
+  if (!configMenuRoot.value?.contains(event.target as Node)) {
+    showConfigPopover.value = false
+  }
+}
+
+watch(showConfigPopover, (open) => {
+  if (open) window.addEventListener('pointerdown', closeConfigOnOutsidePointer)
+  else window.removeEventListener('pointerdown', closeConfigOnOutsidePointer)
+})
 
 function backToPicker() {
   mode.value = 'picker'
@@ -306,6 +370,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('pointerdown', closeConfigOnOutsidePointer)
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
   editorView?.destroy()
   editorView = null
 })
@@ -357,7 +423,7 @@ onUnmounted(() => {
             @click="selectDir(d)"
             class="px-4 py-1.5 text-xs text-foreground hover:bg-secondary cursor-pointer flex items-center gap-2"
           >
-            <HugeiconsIcon :icon="FolderOpenIcon" class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <HugeiconsIcon :icon="Folder01Icon" class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span :class="{ 'font-medium text-primary': d === '..' }" class="truncate">{{ d }}</span>
           </li>
           <li
@@ -366,7 +432,7 @@ onUnmounted(() => {
             @click="openFile(f)"
             class="px-4 py-1.5 text-xs text-foreground hover:bg-secondary cursor-pointer flex items-center gap-2"
           >
-            <HugeiconsIcon :icon="CodeIcon" class="w-3.5 h-3.5 text-primary shrink-0" />
+            <HugeiconsIcon :icon="File02Icon" class="w-3.5 h-3.5 text-primary shrink-0" />
             <span class="truncate font-mono text-[11px]">{{ f }}</span>
           </li>
         </ul>
@@ -406,19 +472,62 @@ onUnmounted(() => {
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            <Button variant="outline" size="sm" class="h-7 text-[11px] gap-1" @click="backToPicker">
-              <HugeiconsIcon :icon="FolderOpenIcon" class="w-3 h-3" />
+            <Button variant="outline" size="sm" class="h-7 text-[11px] gap-1.5" @click="backToPicker">
+              <HugeiconsIcon :icon="File02Icon" class="w-3 h-3" />
               Files
             </Button>
-            <Button
-              :variant="showMap ? 'secondary' : 'outline'"
-              size="sm"
-              class="h-7 text-[11px]"
-              @click="toggleMinimap"
-              title="Toggle CodeMirror minimap"
-            >
-              Map
-            </Button>
+
+            <div ref="configMenuRoot" class="relative">
+              <Button
+                :variant="showConfigPopover ? 'secondary' : 'outline'"
+                size="icon"
+                class="h-7 w-7"
+                title="Editor settings"
+                :aria-expanded="showConfigPopover"
+                @click.stop="showConfigPopover = !showConfigPopover"
+              >
+                <HugeiconsIcon :icon="Settings01Icon" class="w-3.5 h-3.5" />
+              </Button>
+
+              <div
+                v-if="showConfigPopover"
+                class="absolute right-0 top-full z-50 mt-1.5 w-48 rounded-lg border border-border bg-card p-2 shadow-xl space-y-2 text-[11px]"
+                @pointerdown.stop
+                @click.stop
+              >
+                <div class="px-1 pb-1 text-[10px] font-medium text-muted-foreground border-b border-border/60">
+                  Editor config
+                </div>
+                <label class="flex items-center justify-between gap-2 px-1 py-0.5 rounded hover:bg-muted/60 cursor-pointer">
+                  <span class="text-foreground">Show minimap</span>
+                  <input
+                    type="checkbox"
+                    :checked="showMap"
+                    @change="toggleMinimap"
+                    class="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                  />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-1 py-0.5 rounded hover:bg-muted/60 cursor-pointer">
+                  <span class="text-foreground">Auto save</span>
+                  <input
+                    type="checkbox"
+                    :checked="autoSave"
+                    @change="toggleAutoSave"
+                    class="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                  />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-1 py-0.5 rounded hover:bg-muted/60 cursor-pointer">
+                  <span class="text-foreground">Word wrap</span>
+                  <input
+                    type="checkbox"
+                    :checked="wordWrap"
+                    @change="toggleWordWrap"
+                    class="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
             <Button
               variant="default"
               size="sm"
