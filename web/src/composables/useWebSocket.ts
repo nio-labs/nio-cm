@@ -111,7 +111,7 @@ function connectDesk(deskId = 'local') {
       conn.connected.value = false
       conn.connecting.value = false
       conn.socket = null
-      const deskExists = deskId === 'local' || useDeskStore().remoteDesks.some((d) => d.id === deskId)
+      const deskExists = deskId === 'local' || useDeskStore().hasRemoteDesk(deskId)
       if (!deskExists) return
       console.warn(`[NioCM] Desk '${deskId}' disconnected. Reconnecting in 2000ms...`)
       conn.reconnectTimer = setTimeout(() => connectDesk(deskId), 2000)

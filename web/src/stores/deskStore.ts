@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import type { Desk, DeskTransport, TailscalePeerInfo } from '../types'
+import { useSessionStore } from './sessionStore'
 
 const STORAGE_KEY = 'niocm_desks'
 
@@ -44,7 +45,8 @@ export function inferDeskTransport(url: string): DeskTransport {
 }
 
 export const useDeskStore = defineStore('desks', () => {
-  const remoteDesks = ref<Desk[]>([])
+  const sessionStore = useSessionStore()
+  const workspaceDesks = ref<Record<string, Desk[]>>({})
   const tailscalePeers = ref<TailscalePeerInfo[]>([])
 
   try {
@@ -52,16 +54,22 @@ export const useDeskStore = defineStore('desks', () => {
     if (saved) {
       const parsed = JSON.parse(saved)
       if (Array.isArray(parsed)) {
-        remoteDesks.value = parsed.filter((d) => d && d.id && d.id !== 'local' && d.url)
+        // Migrate legacy global desk list into the active workspace
+        const legacy = parsed.filter((d) => d && d.id && d.id !== 'local' && d.url)
+        if (legacy.length) {
+          workspaceDesks.value[sessionStore.activeSessionId] = legacy
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        workspaceDesks.value = parsed
       }
     }
   } catch (_) {}
 
   watch(
-    remoteDesks,
-    (list) => {
+    workspaceDesks,
+    (map) => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
       } catch (_) {}
     },
     { deep: true }
@@ -75,11 +83,26 @@ export const useDeskStore = defineStore('desks', () => {
     isLocal: true,
   })
 
+  const remoteDesks = computed<Desk[]>(
+    () => workspaceDesks.value[sessionStore.activeSessionId] || []
+  )
+
   const desks = computed<Desk[]>(() => [localDesk.value, ...remoteDesks.value])
+
+  function hasRemoteDesk(id: string): boolean {
+    return Object.values(workspaceDesks.value).some((list) => list.some((d) => d.id === id))
+  }
 
   function getDesk(id?: string): Desk {
     const target = id || 'local'
-    return desks.value.find((d) => d.id === target) || localDesk.value
+    if (target === 'local') return localDesk.value
+    const activeMatch = remoteDesks.value.find((d) => d.id === target)
+    if (activeMatch) return activeMatch
+    for (const list of Object.values(workspaceDesks.value)) {
+      const match = list.find((d) => d.id === target)
+      if (match) return match
+    }
+    return localDesk.value
   }
 
   function deskLabel(id?: string): string {
@@ -87,6 +110,7 @@ export const useDeskStore = defineStore('desks', () => {
   }
 
   function addDesk(input: { name: string; url: string; token?: string; transport?: DeskTransport }): Desk {
+    const sId = sessionStore.activeSessionId
     const normalizedUrl = normalizeDeskWsUrl(input.url)
     const desk: Desk = {
       id: `desk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -96,13 +120,18 @@ export const useDeskStore = defineStore('desks', () => {
       transport: input.transport || inferDeskTransport(normalizedUrl),
       isLocal: false,
     }
-    remoteDesks.value.push(desk)
+    if (!workspaceDesks.value[sId]) {
+      workspaceDesks.value[sId] = []
+    }
+    workspaceDesks.value[sId].push(desk)
     return desk
   }
 
   function removeDesk(id: string) {
     if (id === 'local') return
-    remoteDesks.value = remoteDesks.value.filter((d) => d.id !== id)
+    const sId = sessionStore.activeSessionId
+    if (!workspaceDesks.value[sId]) return
+    workspaceDesks.value[sId] = workspaceDesks.value[sId].filter((d) => d.id !== id)
   }
 
   function updateDeskMetadata(
@@ -134,15 +163,17 @@ export const useDeskStore = defineStore('desks', () => {
       }
       return
     }
-    const target = remoteDesks.value.find((d) => d.id === id)
-    if (target) {
-      if (info.hostname) target.hostname = info.hostname
-      if (info.machine_type) target.machine_type = info.machine_type
-      if (info.os) target.os = info.os
-      if (info.arch) target.arch = info.arch
-      if (info.cpu_cores !== undefined) target.cpu_cores = info.cpu_cores
-      if (info.version) target.version = info.version
-      if (info.auth_required !== undefined) target.auth_required = info.auth_required
+    for (const list of Object.values(workspaceDesks.value)) {
+      const target = list.find((d) => d.id === id)
+      if (target) {
+        if (info.hostname) target.hostname = info.hostname
+        if (info.machine_type) target.machine_type = info.machine_type
+        if (info.os) target.os = info.os
+        if (info.arch) target.arch = info.arch
+        if (info.cpu_cores !== undefined) target.cpu_cores = info.cpu_cores
+        if (info.version) target.version = info.version
+        if (info.auth_required !== undefined) target.auth_required = info.auth_required
+      }
     }
   }
 
@@ -151,6 +182,7 @@ export const useDeskStore = defineStore('desks', () => {
     remoteDesks,
     localDesk,
     tailscalePeers,
+    hasRemoteDesk,
     getDesk,
     deskLabel,
     addDesk,

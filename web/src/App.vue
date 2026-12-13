@@ -37,11 +37,11 @@ onMounted(() => {
 
     <!-- Reconnecting Toast Indicator -->
     <div
-      v-if="isOnline && !ws.connected.value && ws.connecting.value"
+      v-if="isOnline && !ws.connected.value"
       class="fixed bottom-3 right-3 bg-card border border-amber-500/40 text-amber-400 text-xs px-3 py-1.5 rounded-md shadow-lg flex items-center gap-2 z-50"
     >
       <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
-      Connecting to NioCM daemon (:1422)...
+      {{ ws.connecting.value ? 'Connecting to NioCM daemon (:1422)...' : 'Reconnecting to NioCM daemon (:1422)...' }}
     </div>
     <PwaStatus />
   </div>

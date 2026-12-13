@@ -116,6 +116,13 @@ onMounted(() => {
   deskStore.remoteDesks.forEach((d) => ws.connect(d.id))
 })
 
+watch(
+  () => sessionStore.activeSessionId,
+  () => {
+    deskStore.remoteDesks.forEach((d) => ws.connect(d.id))
+  }
+)
+
 function applyPairJson() {
   const raw = pairInput.value.trim()
   if (!raw) return
