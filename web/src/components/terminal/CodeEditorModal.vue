@@ -141,6 +141,12 @@ function buildMinimapExtension(enabled: boolean) {
 async function fetchEntries(targetPath: string) {
   pickerLoading.value = true
   pickerError.value = ''
+  if (!ws.connected.value) {
+    ws.connect()
+    pickerError.value = 'Connecting to NioCM server…'
+    pickerLoading.value = false
+    return
+  }
   try {
     const res = await ws.sendCommand('list_files', { path: targetPath })
     pickerDirs.value = res.dirs || []
@@ -152,6 +158,15 @@ async function fetchEntries(targetPath: string) {
     pickerLoading.value = false
   }
 }
+
+watch(
+  () => ws.connected.value,
+  (connected) => {
+    if (connected && mode.value === 'picker' && pickerError.value) {
+      fetchEntries(pickerDir.value)
+    }
+  }
+)
 
 function joinPath(base: string, child: string): string {
   const sep = base.includes('\\') ? '\\' : '/'
