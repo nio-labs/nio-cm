@@ -462,6 +462,20 @@ onMounted(async () => {
     }
   })
 
+  function focusIfActive() {
+    if (isFocused.value && !showCwdModal.value && !showCodeEditorModal.value) {
+      requestAnimationFrame(() => term?.focus())
+    }
+  }
+
+  watch(isStarting, (starting) => {
+    if (!starting) focusIfActive()
+  })
+
+  watch(isFocused, (focused) => {
+    if (focused) focusIfActive()
+  })
+
   bindDeskEvents = () => {
     if (unbindOutput) unbindOutput()
     if (unbindCwd) unbindCwd()
@@ -542,6 +556,7 @@ onMounted(async () => {
         },
         activeDeskId.value
       )
+      focusIfActive()
     } catch (e) {
       isStarting.value = false
       term?.write(`\r\n\x1b[31mFailed to spawn PTY: ${e}\x1b[0m\r\n`)
