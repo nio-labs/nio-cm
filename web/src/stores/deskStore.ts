@@ -109,6 +109,20 @@ export const useDeskStore = defineStore('desks', () => {
     return getDesk(id).name
   }
 
+  function deskHttpUrl(id: string | undefined, path: string): string {
+    const d = getDesk(id)
+    let base = d.url
+      .replace(/^ws:\/\//i, 'http://')
+      .replace(/^wss:\/\//i, 'https://')
+      .replace(/\/ws\/?$/i, '')
+    if (base.endsWith('/')) base = base.slice(0, -1)
+    const cleanPath = path.startsWith('/') ? path : `/${path}`
+    const full = `${base}${cleanPath}`
+    if (!d.token) return full
+    const sep = full.includes('?') ? '&' : '?'
+    return `${full}${sep}token=${encodeURIComponent(d.token)}`
+  }
+
   function addDesk(input: { name: string; url: string; token?: string; transport?: DeskTransport }): Desk {
     const sId = sessionStore.activeSessionId
     const normalizedUrl = normalizeDeskWsUrl(input.url)
@@ -185,6 +199,7 @@ export const useDeskStore = defineStore('desks', () => {
     hasRemoteDesk,
     getDesk,
     deskLabel,
+    deskHttpUrl,
     addDesk,
     removeDesk,
     updateDeskMetadata,

@@ -1,5 +1,6 @@
 mod desk;
 mod handoff;
+mod memory;
 mod nio_setup;
 mod pty;
 mod tunnel;
@@ -170,6 +171,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mcp", post(mcp_auth_handler))
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))
+        .route(
+            "/api/memory/config",
+            get(memory::get_config_handler).post(memory::set_config_handler),
+        )
+        .route(
+            "/api/memory",
+            get(memory::list_memory_handler).post(memory::save_memory_handler),
+        )
+        .route(
+            "/api/memory/:id",
+            axum::routing::delete(memory::delete_memory_handler),
+        )
+        .route("/api/memory/recall", post(memory::recall_memory_handler))
+        .route("/api/memory/capture", post(memory::capture_pane_handler))
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))
         .fallback(move |uri: Uri| {

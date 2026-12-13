@@ -107,6 +107,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const cursorBlink = ref<boolean>(true)
   const copyOnSelect = ref<boolean>(true)
   const uiScale = ref<number>(1)
+  const syncDeskMemory = ref<boolean>(false)
 
   const saved = localStorage.getItem('niocm_settings')
   if (saved) {
@@ -144,6 +145,9 @@ export const useSettingsStore = defineStore('settings', () => {
       }
       if (parsed.uiScale) {
         uiScale.value = parsed.uiScale
+      }
+      if (typeof parsed.syncDeskMemory === 'boolean') {
+        syncDeskMemory.value = parsed.syncDeskMemory
       }
     } catch (_) {}
   }
@@ -257,6 +261,7 @@ const THEME_ACCENTS: Record<string, string> = {
         cursorBlink: cursorBlink.value,
         copyOnSelect: copyOnSelect.value,
         uiScale: uiScale.value,
+        syncDeskMemory: syncDeskMemory.value,
       })
     )
     applyAppTheme()
@@ -333,6 +338,7 @@ const THEME_ACCENTS: Record<string, string> = {
     cursorBlink.value = true
     copyOnSelect.value = true
     uiScale.value = 1
+    syncDeskMemory.value = false
     document.documentElement.style.fontSize = '16px'
     saveSettings()
   }
@@ -356,6 +362,7 @@ const THEME_ACCENTS: Record<string, string> = {
           cursorBlink: cursorBlink.value,
           copyOnSelect: copyOnSelect.value,
           uiScale: uiScale.value,
+          syncDeskMemory: syncDeskMemory.value,
         },
         desks,
       },
@@ -378,6 +385,7 @@ const THEME_ACCENTS: Record<string, string> = {
     if (s.cursorStyle) cursorStyle.value = s.cursorStyle
     if (typeof s.cursorBlink === 'boolean') cursorBlink.value = s.cursorBlink
     if (typeof s.copyOnSelect === 'boolean') copyOnSelect.value = s.copyOnSelect
+    if (typeof s.syncDeskMemory === 'boolean') syncDeskMemory.value = s.syncDeskMemory
     if (typeof s.uiScale === 'number') {
       uiScale.value = s.uiScale
       document.documentElement.style.fontSize = `${16 * s.uiScale}px`
@@ -440,6 +448,7 @@ const THEME_ACCENTS: Record<string, string> = {
     cursorBlink,
     copyOnSelect,
     uiScale,
+    syncDeskMemory,
     terminalFont: fontFamily, // Terminal synchronizes with the chosen font
     availableTerminalThemes: TERMINAL_THEMES,
     availableFontFamilies: FONT_FAMILIES,
@@ -450,6 +459,10 @@ const THEME_ACCENTS: Record<string, string> = {
     setCursorBlink,
     setCopyOnSelect,
     setUiScale,
+    setSyncDeskMemory: (val: boolean) => {
+      syncDeskMemory.value = val
+      saveSettings()
+    },
     setDefaultAgent,
     setCustomAgentCommand,
     setDefaultShellForOs,

@@ -285,6 +285,38 @@ pub async fn mcp_handler(
                             },
                             "required": ["session_id"]
                         }
+                    },
+                    {
+                        "name": "memory_save",
+                        "description": "Save a structured Desk Memory record to NioDB (respects opt-in sync setting unless force=true).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "desk_id": { "type": "string" },
+                                "desk_name": { "type": "string" },
+                                "repo": { "type": "string" },
+                                "cwd": { "type": "string" },
+                                "summary": { "type": "string" },
+                                "decisions": { "type": "array", "items": { "type": "string" } },
+                                "commands": { "type": "array", "items": { "type": "string" } },
+                                "tags": { "type": "array", "items": { "type": "string" } },
+                                "force": { "type": "boolean" }
+                            },
+                            "required": ["summary"]
+                        }
+                    },
+                    {
+                        "name": "memory_recall",
+                        "description": "Query shared NioDB Desk Memories across Desks using natural-language recall (Dolphin + NioDB).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "query": { "type": "string" },
+                                "desk_id": { "type": "string" },
+                                "limit": { "type": "integer" }
+                            },
+                            "required": ["query"]
+                        }
                     }
                 ]
             }
@@ -416,6 +448,55 @@ pub async fn mcp_handler(
                         ),
                         Err(e) => mcp_err(id, -32004, e),
                     }
+                }
+                "memory_save" => {
+                    let to_vec = |key: &str| -> Vec<String> {
+                        args.get(key)
+                            .and_then(Value::as_array)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    };
+                    let input = crate::memory::SaveMemoryInput {
+                        memory_id: args
+                            .get("memory_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        desk_id: args
+                            .get("desk_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        desk_name: args
+                            .get("desk_name")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        repo: args.get("repo").and_then(Value::as_str).map(str::to_string),
+                        cwd: args.get("cwd").and_then(Value::as_str).map(str::to_string),
+                        summary: args
+                            .get("summary")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        decisions: to_vec("decisions"),
+                        commands: to_vec("commands"),
+                        tags: to_vec("tags"),
+                        force: args.get("force").and_then(Value::as_bool).unwrap_or(false),
+                    };
+                    match crate::memory::save_memory(input) {
+                        Ok(rec) => mcp_text_ok(id, &rec),
+                        Err(e) => mcp_err(id, -32000, e),
+                    }
+                }
+                "memory_recall" => {
+                    let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                    let desk_id = args.get("desk_id").and_then(Value::as_str);
+                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
+                    let res = crate::memory::recall_memories(query, desk_id, limit).await;
+                    mcp_text_ok(id, &res)
                 }
                 _ => mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'")),
             }

@@ -8,6 +8,7 @@ import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
+import DeskMemoryModal from '../terminal/DeskMemoryModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
 
@@ -22,7 +23,20 @@ const sessionNameInput = ref('')
 const sessionInput = ref<HTMLInputElement | null>(null)
 const showShortcutsModal = ref(false)
 const showSettingsModal = ref(false)
+const showMemoryModal = ref(false)
 const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sync'>('agent')
+
+async function toggleSyncDeskMemory(enabled: boolean) {
+  settingsStore.setSyncDeskMemory(enabled)
+  try {
+    const url = deskStore.deskHttpUrl('local', '/api/memory/config')
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sync_enabled: enabled }),
+    })
+  } catch (_) {}
+}
 const syncJsonInput = ref('')
 const syncStatus = ref('')
 const syncError = ref('')
@@ -164,6 +178,17 @@ function saveEdit() {
         <span>Shell</span>
       </Button>
 
+
+      <!-- Shared Desk Memory Button -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showMemoryModal = true"
+        title="Shared Desk Memory (NioDB + Dolphin)"
+        class="h-7 text-xs gap-1 font-normal text-muted-foreground hover:text-foreground"
+      >
+        <span>Memory</span>
+      </Button>
 
       <!-- Settings Dialog Button -->
       <Button
@@ -392,8 +417,24 @@ function saveEdit() {
               </div>
             </div>
 
-            <!-- Tab 4: Sync (Export / Import) -->
+            <!-- Tab 4: Sync (Export / Import & Shared Desk Memory) -->
             <div v-else class="space-y-4">
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Sync Desk Memory to NioDB</p>
+                    <p class="text-[11px] text-muted-foreground">Opt-in (off by default). Saves structured task summaries &amp; decisions for cross-Desk Dolphin recall.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    :checked="settingsStore.syncDeskMemory"
+                    @change="toggleSyncDeskMemory(($event.target as HTMLInputElement).checked)"
+                    class="h-4 w-4 rounded border-border bg-background accent-primary shrink-0"
+                  />
+                </div>
+                <Button variant="outline" size="sm" @click="showSettingsModal = false; showMemoryModal = true">Open Desk Memory Recall</Button>
+              </div>
+
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
                 <p class="font-medium text-foreground">Export Settings &amp; Desks</p>
                 <p class="text-[11px] text-muted-foreground">Copy or download your agent, shell, theme, and Multi-Desk configuration to move to another machine.</p>
@@ -425,6 +466,8 @@ function saveEdit() {
         <Button variant="default" size="sm" @click="showSettingsModal = false">Done</Button>
       </template>
     </AppModal>
+
+    <DeskMemoryModal v-if="showMemoryModal" @close="showMemoryModal = false" />
 
     <AppModal v-if="showShortcutsModal" title="Keyboard shortcuts" description="Move between panes and manage your workspace." @close="showShortcutsModal = false">
       <template #icon><HugeiconsIcon :icon="KeyboardIcon" class="w-4 h-4" /></template>
