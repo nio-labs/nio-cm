@@ -1,11 +1,12 @@
+mod desk;
 mod handoff;
 mod nio_setup;
 mod pty;
 mod ws;
 
 use axum::{
-    extract::{ws::WebSocketUpgrade, State},
-    http::{header, StatusCode, Uri},
+    extract::{ws::WebSocketUpgrade, Path as AxumPath, Query, State},
+    http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
@@ -51,11 +52,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "OPTIONS:\n",
                 "    --port, -p <port>  Port to bind to (default 1422 or PORT env)\n",
                 "    --host, -H <host>  Host to bind to (default 0.0.0.0 or HOST env)\n",
+                "    --token <secret>   Require bearer/query token auth (or NIOCM_TOKEN env)\n",
+                "    --pair             Print Multi-Desk pairing URL & token and exit\n",
                 "    --version, -V      Print version and exit\n",
                 "    --help, -h         Print this help\n\n",
                 "ENVIRONMENT:\n",
                 "    PORT               Port to bind to (auto-detected on Railway & Koyeb)\n",
                 "    HOST               Host to bind to (default 0.0.0.0)\n",
+                "    NIOCM_TOKEN        Optional auth token for remote Multi-Desk connections\n",
                 "    NIOCM_STATIC_DIR   Override static files directory\n",
             )
         );
@@ -68,6 +72,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(1422);
 
     let mut host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
+    let mut token = std::env::var("NIOCM_TOKEN").ok();
+    let mut pair_mode = false;
 
     // CLI flags override
     let mut i = 0;
@@ -87,9 +93,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     i += 1;
                 }
             }
+            "--token" => {
+                if let Some(val) = args.get(i + 1) {
+                    token = Some(val.clone());
+                    i += 1;
+                }
+            }
+            "--pair" => {
+                pair_mode = true;
+            }
             _ => {}
         }
         i += 1;
+    }
+
+    if pair_mode {
+        desk::print_pair_info(port, token);
+        return Ok(());
     }
 
     tracing_subscriber::fmt()
@@ -101,6 +121,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let pty_manager = Arc::new(Mutex::new(PtyManager::new()));
     handoff::set_server_port(port);
+    desk::set_server_port(port);
+    desk::set_auth_token(token);
     let state = AppState {
         pty_manager: pty_manager.clone(),
     };
@@ -143,8 +165,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let router = Router::new()
         .route("/ws", get(ws_handler))
-        .route("/mcp", post(handoff::mcp_handler))
-        .route("/api/handoff/:id", get(handoff::get_handoff_http))
+        .route("/mcp", post(mcp_auth_handler))
+        .route("/api/handoff/:id", get(handoff_auth_handler))
+        .route("/api/desk/info", get(desk::desk_info_handler))
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))
         .fallback(move |uri: Uri| {
@@ -227,21 +250,60 @@ async fn serve_embedded(uri: Uri) -> Response {
     (StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    State(state): State<AppState>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
     ws.on_upgrade(move |socket| ws::handle_socket(socket, state.pty_manager))
+}
+
+async fn mcp_auth_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    body: Json<serde_json::Value>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    handoff::mcp_handler(body).await.into_response()
+}
+
+async fn handoff_auth_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    path: AxumPath<String>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    handoff::get_handoff_http(path).await.into_response()
 }
 
 async fn health_handler() -> impl IntoResponse {
     Json(json!({
         "status": "ok",
         "app": "NioCM",
-        "version": env!("CARGO_PKG_VERSION")
+        "version": env!("CARGO_PKG_VERSION"),
+        "hostname": desk::local_hostname(),
+        "auth_required": desk::auth_required()
     }))
 }
 
 /// Graceful shutdown, used by the desktop app so every PTY session is reaped
 /// before the daemon exits.
-async fn shutdown_handler(State(state): State<AppState>) -> impl IntoResponse {
+async fn shutdown_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    State(state): State<AppState>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
     tokio::spawn(async move {
         // Give the response time to flush before killing the process.
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -250,5 +312,5 @@ async fn shutdown_handler(State(state): State<AppState>) -> impl IntoResponse {
         mgr.kill_all();
         std::process::exit(0);
     });
-    Json(json!({ "status": "shutting_down" }))
+    Json(json!({ "status": "shutting_down" })).into_response()
 }

@@ -271,6 +271,7 @@ async fn handle_command(
                 }
             }))
         }
+        "get_desk_info" => Ok(crate::desk::desk_info_json(crate::desk::server_port())),
         "save_handoff" => {
             let from_agent = args["fromAgent"].as_str().unwrap_or("unknown").to_string();
             let to_agent = args["toAgent"].as_str().unwrap_or("unknown").to_string();
