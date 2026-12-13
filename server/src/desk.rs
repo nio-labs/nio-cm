@@ -191,6 +191,7 @@ pub fn desk_info_json(port: u16) -> Value {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
+    let storage_cfg = crate::storage::get_config();
     json!({
         "hostname": local_hostname(),
         "machine_type": detect_machine_type(),
@@ -201,6 +202,8 @@ pub fn desk_info_json(port: u16) -> Value {
         "auth_required": auth_required(),
         "tailscale_ws_url": self_ws,
         "tailscale_peers": peers,
+        "storage_enabled": storage_cfg.enabled,
+        "storage_root": storage_cfg.root_dir,
     })
 }
 

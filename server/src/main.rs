@@ -4,6 +4,7 @@ mod handoff;
 mod memory;
 mod nio_setup;
 mod pty;
+mod storage;
 mod tunnel;
 mod ws;
 
@@ -196,6 +197,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/snapshots",
             get(snapshots_list_handler).post(snapshots_save_handler),
+        )
+        .route(
+            "/api/storage/config",
+            get(storage::get_config_handler).post(storage::set_config_handler),
+        )
+        .route(
+            "/api/storage/hub",
+            get(storage::get_hub_handler).post(storage::set_hub_handler),
+        )
+        .route("/api/storage/list", get(storage::list_handler))
+        .route("/api/storage/mkdir", post(storage::mkdir_handler))
+        .route(
+            "/api/storage/upload",
+            post(storage::upload_handler)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+        )
+        .route("/api/storage/download", get(storage::download_handler))
+        .route(
+            "/api/storage",
+            axum::routing::delete(storage::delete_handler),
+        )
+        .route(
+            "/webdav",
+            axum::routing::any(storage::webdav_root_handler)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+        )
+        .route(
+            "/webdav/*path",
+            axum::routing::any(storage::webdav_path_handler)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
         )
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))

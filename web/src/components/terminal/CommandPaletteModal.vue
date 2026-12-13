@@ -16,6 +16,7 @@ interface PaletteItem {
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'openMemory'): void
+  (e: 'openStorage'): void
   (e: 'openSettings'): void
 }>()
 
@@ -64,6 +65,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Shared Desk Memory (NioDB + Dolphin)',
       subtitle: 'Search & recall across Desks',
       run: () => emit('openMemory'),
+    },
+    {
+      id: 'act-storage',
+      category: 'Action',
+      title: 'Open Shared Desk Storage (Hub + WebDAV)',
+      subtitle: 'Browse, upload, or mount Hub Desk storage',
+      run: () => emit('openStorage'),
     },
     {
       id: 'act-settings',

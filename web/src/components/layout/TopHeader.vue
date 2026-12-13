@@ -9,6 +9,7 @@ import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 import DeskMemoryModal from '../terminal/DeskMemoryModal.vue'
+import SharedStorageModal from '../terminal/SharedStorageModal.vue'
 import CommandPaletteModal from '../terminal/CommandPaletteModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
@@ -25,6 +26,7 @@ const sessionInput = ref<HTMLInputElement | null>(null)
 const showShortcutsModal = ref(false)
 const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
+const showStorageModal = ref(false)
 const showCommandPalette = ref(false)
 const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sync'>('agent')
 
@@ -216,6 +218,17 @@ function saveEdit() {
         class="h-7 text-xs gap-1 font-normal text-muted-foreground hover:text-foreground"
       >
         <span>Memory</span>
+      </Button>
+
+      <!-- Shared Desk Storage Button -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showStorageModal = true"
+        title="Shared Desk Storage (Storage Hub + WebDAV)"
+        class="h-7 text-xs gap-1 font-normal text-muted-foreground hover:text-foreground"
+      >
+        <span>Storage</span>
       </Button>
 
       <!-- Settings Dialog Button -->
@@ -497,10 +510,13 @@ function saveEdit() {
 
     <DeskMemoryModal v-if="showMemoryModal" @close="showMemoryModal = false" />
 
+    <SharedStorageModal v-if="showStorageModal" @close="showStorageModal = false" />
+
     <CommandPaletteModal
       v-if="showCommandPalette"
       @close="showCommandPalette = false"
       @openMemory="showMemoryModal = true"
+      @openStorage="showStorageModal = true"
       @openSettings="showSettingsModal = true"
     />
 

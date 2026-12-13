@@ -331,6 +331,47 @@ pub async fn mcp_handler(
                             },
                             "required": ["filename"]
                         }
+                    },
+                    {
+                        "name": "storage_list",
+                        "description": "List files and folders on the configured Shared Desk Storage Hub (or local Desk storage).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string" },
+                                "hub_url": { "type": "string" },
+                                "hub_token": { "type": "string" }
+                            }
+                        }
+                    },
+                    {
+                        "name": "storage_put",
+                        "description": "Upload a local file (or text content) to the Shared Desk Storage Hub.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "remote_path": { "type": "string" },
+                                "source_path": { "type": "string" },
+                                "content": { "type": "string" },
+                                "hub_url": { "type": "string" },
+                                "hub_token": { "type": "string" }
+                            },
+                            "required": ["remote_path"]
+                        }
+                    },
+                    {
+                        "name": "storage_get",
+                        "description": "Download a file from the Shared Desk Storage Hub into a local path.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "remote_path": { "type": "string" },
+                                "dest_path": { "type": "string" },
+                                "hub_url": { "type": "string" },
+                                "hub_token": { "type": "string" }
+                            },
+                            "required": ["remote_path", "dest_path"]
+                        }
                     }
                 ]
             }
@@ -537,6 +578,204 @@ pub async fn mcp_handler(
                             &json!({ "ok": true, "name": name, "path": dest.to_string_lossy(), "size": size }),
                         ),
                         Err(e) => mcp_err(id, -32000, e),
+                    }
+                }
+                "storage_list" => {
+                    let rel = args.get("path").and_then(Value::as_str).unwrap_or("");
+                    let hub = crate::storage::get_hub_ref();
+                    let hub_url = args
+                        .get("hub_url")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.as_ref().map(|h| h.hub_url.clone()))
+                        .unwrap_or_default();
+                    let hub_token = args
+                        .get("hub_token")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.and_then(|h| h.hub_token));
+
+                    if hub_url.trim().is_empty() {
+                        match crate::storage::list_dir_entries(rel) {
+                            Ok(entries) => mcp_text_ok(
+                                id,
+                                &json!({ "ok": true, "path": rel, "entries": entries }),
+                            ),
+                            Err(e) => mcp_err(id, -32000, e),
+                        }
+                    } else {
+                        let base = hub_url.trim_end_matches('/');
+                        let url = format!("{base}/api/storage/list?path={rel}");
+                        let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+                        let mut cmd = tokio::process::Command::new(curl_bin);
+                        cmd.arg("-fsSL");
+                        if let Some(tok) = hub_token.filter(|t| !t.is_empty()) {
+                            cmd.arg("-H").arg(format!("Authorization: Bearer {tok}"));
+                        }
+                        cmd.arg(&url);
+                        match cmd.output().await {
+                            Ok(out) if out.status.success() => {
+                                let txt = String::from_utf8_lossy(&out.stdout);
+                                match serde_json::from_str::<Value>(&txt) {
+                                    Ok(v) => mcp_text_ok(id, &v),
+                                    Err(_) => mcp_text_ok(id, &json!({ "raw": txt.trim() })),
+                                }
+                            }
+                            Ok(out) => mcp_err(
+                                id,
+                                -32000,
+                                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                            ),
+                            Err(e) => mcp_err(id, -32000, format!("curl error: {e}")),
+                        }
+                    }
+                }
+                "storage_put" => {
+                    let remote_path = args
+                        .get("remote_path")
+                        .and_then(Value::as_str)
+                        .unwrap_or("artifact.bin");
+                    let source_path = args.get("source_path").and_then(Value::as_str);
+                    let content = args.get("content").and_then(Value::as_str);
+                    let hub = crate::storage::get_hub_ref();
+                    let hub_url = args
+                        .get("hub_url")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.as_ref().map(|h| h.hub_url.clone()))
+                        .unwrap_or_default();
+                    let hub_token = args
+                        .get("hub_token")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.and_then(|h| h.hub_token));
+
+                    if hub_url.trim().is_empty() {
+                        let cfg = crate::storage::get_config();
+                        if !cfg.enabled {
+                            return mcp_err(id, -32000, "Shared Desk Storage is disabled on this Desk and no hub_url is configured.");
+                        }
+                        let root = PathBuf::from(&cfg.root_dir);
+                        match crate::storage::resolve_sandboxed(&root, remote_path).and_then(
+                            |dest| {
+                                if let Some(parent) = dest.parent() {
+                                    let _ = fs::create_dir_all(parent);
+                                }
+                                if let Some(src) = source_path {
+                                    fs::copy(src, &dest)
+                                        .map(|sz| (dest, sz as usize))
+                                        .map_err(|e| format!("Copy error: {e}"))
+                                } else {
+                                    let bytes = content.unwrap_or("").as_bytes();
+                                    fs::write(&dest, bytes)
+                                        .map(|_| (dest, bytes.len()))
+                                        .map_err(|e| format!("Write error: {e}"))
+                                }
+                            },
+                        ) {
+                            Ok((dest, size)) => mcp_text_ok(
+                                id,
+                                &json!({ "ok": true, "path": remote_path, "full_path": dest.to_string_lossy(), "size": size }),
+                            ),
+                            Err(e) => mcp_err(id, -32000, e),
+                        }
+                    } else {
+                        let base = hub_url.trim_end_matches('/');
+                        let url = format!("{base}/api/storage/upload?path={remote_path}");
+                        let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+                        let mut cmd = tokio::process::Command::new(curl_bin);
+                        cmd.arg("-fsSL").arg("-X").arg("POST");
+                        if let Some(tok) = hub_token.filter(|t| !t.is_empty()) {
+                            cmd.arg("-H").arg(format!("Authorization: Bearer {tok}"));
+                        }
+                        if let Some(src) = source_path {
+                            cmd.arg("--data-binary").arg(format!("@{src}"));
+                        } else {
+                            cmd.arg("--data-binary").arg(content.unwrap_or(""));
+                        }
+                        cmd.arg(&url);
+                        match cmd.output().await {
+                            Ok(out) if out.status.success() => {
+                                let txt = String::from_utf8_lossy(&out.stdout);
+                                match serde_json::from_str::<Value>(&txt) {
+                                    Ok(v) => mcp_text_ok(id, &v),
+                                    Err(_) => {
+                                        mcp_text_ok(id, &json!({ "ok": true, "raw": txt.trim() }))
+                                    }
+                                }
+                            }
+                            Ok(out) => mcp_err(
+                                id,
+                                -32000,
+                                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                            ),
+                            Err(e) => mcp_err(id, -32000, format!("curl error: {e}")),
+                        }
+                    }
+                }
+                "storage_get" => {
+                    let remote_path = args
+                        .get("remote_path")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let dest_path = args.get("dest_path").and_then(Value::as_str).unwrap_or("");
+                    let hub = crate::storage::get_hub_ref();
+                    let hub_url = args
+                        .get("hub_url")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.as_ref().map(|h| h.hub_url.clone()))
+                        .unwrap_or_default();
+                    let hub_token = args
+                        .get("hub_token")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| hub.and_then(|h| h.hub_token));
+
+                    if hub_url.trim().is_empty() {
+                        let cfg = crate::storage::get_config();
+                        if !cfg.enabled {
+                            return mcp_err(id, -32000, "Shared Desk Storage is disabled on this Desk and no hub_url is configured.");
+                        }
+                        let root = PathBuf::from(&cfg.root_dir);
+                        match crate::storage::resolve_sandboxed(&root, remote_path).and_then(
+                            |src| {
+                                if let Some(parent) = PathBuf::from(dest_path).parent() {
+                                    let _ = fs::create_dir_all(parent);
+                                }
+                                fs::copy(&src, dest_path)
+                                    .map(|sz| sz)
+                                    .map_err(|e| format!("Copy error: {e}"))
+                            },
+                        ) {
+                            Ok(size) => mcp_text_ok(
+                                id,
+                                &json!({ "ok": true, "remote_path": remote_path, "dest_path": dest_path, "size": size }),
+                            ),
+                            Err(e) => mcp_err(id, -32000, e),
+                        }
+                    } else {
+                        let base = hub_url.trim_end_matches('/');
+                        let url = format!("{base}/api/storage/download?path={remote_path}");
+                        let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+                        let mut cmd = tokio::process::Command::new(curl_bin);
+                        cmd.arg("-fsSL");
+                        if let Some(tok) = hub_token.filter(|t| !t.is_empty()) {
+                            cmd.arg("-H").arg(format!("Authorization: Bearer {tok}"));
+                        }
+                        cmd.arg("-o").arg(dest_path).arg(&url);
+                        match cmd.output().await {
+                            Ok(out) if out.status.success() => mcp_text_ok(
+                                id,
+                                &json!({ "ok": true, "remote_path": remote_path, "dest_path": dest_path }),
+                            ),
+                            Ok(out) => mcp_err(
+                                id,
+                                -32000,
+                                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                            ),
+                            Err(e) => mcp_err(id, -32000, format!("curl error: {e}")),
+                        }
                     }
                 }
                 _ => mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'")),
