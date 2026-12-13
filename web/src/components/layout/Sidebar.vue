@@ -240,7 +240,12 @@ function saveEdit() {
                 class="w-1.5 h-1.5 rounded-full shrink-0"
                 :class="ws.isConnected(d.id).value ? 'bg-emerald-500' : ws.isConnecting(d.id).value ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'"
               ></span>
-              <span class="truncate text-foreground/90">{{ d.name }}</span>
+              <span class="truncate text-foreground/90">{{ d.isLocal && d.hostname ? d.hostname : d.name }}</span>
+              <span
+                v-if="d.isLocal"
+                class="shrink-0 rounded bg-primary/10 px-1 py-0.2 text-[9px] font-medium text-primary"
+                title="This machine"
+              >this</span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
