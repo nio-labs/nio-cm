@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NioCM — Multi-Desk Agentic Terminal</title>
+  <meta name="description" content="Desktop-grade Multi-Desk Agentic Terminal & AI Orchestrator built with Rust, Vue 3, Tauri v2, and Xterm.js." />
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #121821;
+      --border: #1e293b;
+      --fg: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top center, #112220 0%, var(--bg) 52%);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 48px 20px 80px; }
+    header { text-align: center; padding: 24px 0 40px; }
+    .pill {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: clamp(2rem, 4vw, 3.1rem); margin: 0 0 12px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); max-width: 680px; margin: 0 auto 28px; font-size: 1.05rem; }
+    .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 24px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      color: var(--fg);
+      background: var(--card);
+    }
+    .btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
+    .codebox {
+      max-width: 640px;
+      margin: 0 auto;
+      background: #070a0e;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: #a7f3d0;
+      text-align: left;
+      overflow-x: auto;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 40px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1rem; color: #f8fafc; }
+    .card p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+    footer { text-align: center; margin-top: 56px; color: var(--muted); font-size: 13px; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="pill">v0.4.0 · Multi-Desk Agentic Terminal</div>
+      <h1>NioCM — Nio Command Center</h1>
+      <p class="sub">
+        A fast Rust + Vue 3 + Tauri v2 terminal multiplexer built for AI coding agents and multi-machine workflows.
+        Connect every Desk, share memory &amp; storage, and orchestrate agents from one spatial grid.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/nio-labs/nio-cm/releases/latest">Download v0.4.0</a>
+        <a class="btn" href="https://github.com/nio-labs/nio-cm">View on GitHub</a>
+      </div>
+      <div class="codebox">
+        <div># Zero-install quickstart</div>
+        <div>npx @nio-labs/nio-cm</div>
+        <div style="margin-top:8px;"># macOS &amp; Linux desktop installer</div>
+        <div>curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash</div>
+      </div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Multi-Desk Mesh &amp; Telemetry</h3>
+        <p>Connect Local, LAN, Tailscale, Cloudflared, and Railway Desks with token pairing and live CPU/RAM/Disk stats.</p>
+      </div>
+      <div class="card">
+        <h3>Cross-Desk @desk Router</h3>
+        <p>Press Ctrl+K and type <code>@all git pull</code> or <code>@m1 fix failing tests</code> with optional @alias handles.</p>
+      </div>
+      <div class="card">
+        <h3>Agent Switching &amp; Handoff</h3>
+        <p>Run NioAI, AGY, Codex, Claude, OpenCode, or Kilo per pane with NioDB MCP context handoffs and pane orchestration.</p>
+      </div>
+      <div class="card">
+        <h3>Shared Desk Memory (NioDB + Dolphin)</h3>
+        <p>Opt-in cross-machine memory storing compact summaries, decisions, and commands with natural-language recall.</p>
+      </div>
+      <div class="card">
+        <h3>Shared Storage Hub + WebDAV</h3>
+        <p>Designate a large-disk Desk as Storage Hub for agents (<code>storage_put</code>/<code>get</code>), drag-and-drop uploads, and WebDAV mounts.</p>
+      </div>
+      <div class="card">
+        <h3>Live Share, Blocks &amp; Isolation</h3>
+        <p>Scoped View-Only/Co-Pilot share links, collapsible Command Blocks, Git Worktrees, .env Secret Vault, and Cron jobs.</p>
+      </div>
+    </section>
+
+    <footer>
+      MIT License © 2026 <a href="https://github.com/nio-labs">Nio Labs</a> ·
+      <a href="https://github.com/nio-labs/nio-cm#readme">Full Documentation</a>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,11 +1,12 @@
 # NioCM — The Agentic Terminal
 
 <p align="center">
-  <strong>Desktop-Grade Web Terminal Multiplexer for AI Coding Agents</strong><br>
-  Built with Rust + Vue 3 + Shadcn-Vue + Xterm.js · Powered by NioAI
+  <strong>Desktop-Grade Multi-Desk Agentic Terminal &amp; AI Orchestrator</strong><br>
+  Built with Rust + Vue 3 + Tauri v2 + Xterm.js · Powered by NioAI &amp; NioDB
 </p>
 
 <p align="center">
+  <a href="https://nio-labs.github.io/nio-cm/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-10b981?style=flat-square" alt="GitHub Pages"></a>
   <a href="https://www.npmjs.com/package/@nio-labs/nio-cm"><img src="https://img.shields.io/npm/v/@nio-labs/nio-cm.svg?style=flat-square" alt="npm version"></a>
   <a href="https://github.com/nio-labs/nio-cm/actions/workflows/ci.yml"><img src="https://github.com/nio-labs/nio-cm/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
@@ -134,12 +135,15 @@ USAGE:
 OPTIONS:
     --port, -p <port>  Port to bind to (default: 1422 or PORT env)
     --host, -H <host>  Host to bind to (default: 0.0.0.0 or HOST env)
+    --token <token>    Require bearer/query token auth (or NIOCM_TOKEN env)
+    --pair             Print Desk pairing JSON & token and exit
     --version, -V      Print version and exit
     --help, -h         Print help information
 
 ENVIRONMENT:
     PORT               Port to bind to (auto-detected on Railway & Koyeb)
     HOST               Host to bind to (default: 0.0.0.0)
+    NIOCM_TOKEN        Shared secret token for Multi-Desk WS/HTTP/MCP auth
     NIOCM_STATIC_DIR   Override static files directory
     NIOCM_SERVER_BIN   Override native binary path (for npm wrapper)
 ```
@@ -148,16 +152,16 @@ ENVIRONMENT:
 
 ## Features & Shortcuts
 
-- 🖥️ **Desktop PWA + Native App**: Runs on `http://localhost:1422`, installable as a standalone application with an offline frontend, or ships as a native Tauri build for Windows, macOS, and Linux.
-- 🪟 **10-Pane Spatial Grid**: Dynamic CSS Grid auto-scaling from 1 to 10 panes with hard limit enforcement.
-- ⌨️ **2D Spatial Navigation**:
-  - `Alt + ↑ / ↓ / ← / →`: Move focus across the 2D grid.
-  - `Alt + Shift + ↑ / ↓ / ← / →`: Swap active pane position with adjacent neighbor without restarting processes.
-  - `Alt + Z` or `Alt + Enter`: Zoom / Maximize active pane to 100%.
-  - `Alt + N`: Spawn new NioAI agent pane.
-  - `Alt + W`: Close active pane.
-  - `Alt + 1` … `Alt + 0`: Direct jump to pane 1 through 10.
-- 📁 **Session Management**: Left sidebar to organize project workspaces, inline renaming, and status indicators.
+- 🖥️ **Desktop PWA + Native App + System Tray**: Runs on `http://localhost:1422`, installable as an offline-capable PWA or native Tauri v2 desktop app with hide-to-tray background daemon mode.
+- 🌐 **Multi-Desk Mesh & Tunneling**: Connect Local, LAN, Tailscale (auto-discovered), Cloudflared, and Railway Cloud Desks with `--token` / `--pair` auth, live `CPU`/`RAM`/`Disk` telemetry, and TCP-over-WS port forwarding (`/ws/tunnel`).
+- 🤖 **Multi-Agent Switching & Handoff**: Switch seamlessly between `NioAI`, `AGY`, `Codex`, `Claude`, `Cline`, `OpenCode`, and `Kilo` per pane, or hand off context via NioDB MCP (`get_handoff` / `save_handoff`) and `pane_spawn` / `pane_send` / `pane_read`.
+- 🧠 **Shared Desk Memory (`NioDB` + `Dolphin`)**: Opt-in cross-machine memory storing compact task summaries, decisions, and commands with natural-language recall and 1-click pane injection.
+- 💾 **Shared Desk Storage Hub + WebDAV**: Designate a large-disk Desk as Storage Hub (`/api/storage/*`, `/webdav`, and `storage_list`/`storage_put`/`storage_get` MCP tools) plus drag-and-drop file uploads onto any pane.
+- 🔗 **Live Multiplayer Share Links**: Generate scoped, expiring View-Only or Co-Pilot links (`?st=...`) for a single pane without exposing your full Desk token.
+- 🧱 **Structured Command & Agent Blocks**: Inspect captured commands as collapsible blocks with duration, output, Copy, Save to NioDB, Ask AI, and Re-run on any Desk.
+- ⌘ **Command Palette & `@desk` / `#intent` Router (`Ctrl+K`)**: Fuzzy-jump across panes, workspaces, shortcuts, or type `@all git pull` / `@m1 fix tests` (with optional `@alias` and auto-detected agents).
+- 🛠️ **Desk Automation & Isolation**: Git Worktree isolation for parallel agents, `.env` Secret Vault + automatic token/key redaction, Scheduled Cron Jobs, CodeMirror Editor modal, and automatic PTY scrollback snapshots across restarts.
+- 🪟 **10-Pane Spatial Grid & 2D Navigation**: Dynamic grid (`1..10` panes) with `Alt + Arrows`, `Alt + Shift + Arrows` swap, `Alt + Z` zoom, `Alt + N` agent, `Alt + Shift + N` shell, `Alt + W` close, and `Alt + 1..0` jump.
 - 🛡️ **Ecosystem Ready**: Aligned with `nio`, `nio-db`, `nio-js`, and `nio-guard`.
 
 ---
