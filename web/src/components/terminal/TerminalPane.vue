@@ -14,6 +14,7 @@ import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 import CodeEditorModal from './CodeEditorModal.vue'
+import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, CodeIcon } from '@hugeicons/core-free-icons'
 
@@ -42,8 +43,73 @@ type PaneRunStatus = 'idle' | 'running' | 'needs_input' | 'done' | 'error'
 const paneStatus = ref<PaneRunStatus>('idle')
 const isDragOver = ref(false)
 const uploadingFile = ref(false)
+const showBlocksView = ref(false)
+const commandBlocks = ref<CommandBlock[]>([])
+let typedLineBuffer = ''
+let activeBlockId: string | null = null
 let statusTimer: ReturnType<typeof setTimeout> | null = null
 let runningStartedAt = 0
+
+function finalizeActiveBlock(forcedStatus?: 'error' | 'done') {
+  if (!activeBlockId) return
+  const blk = commandBlocks.value.find((b) => b.id === activeBlockId)
+  if (blk && blk.status === 'running') {
+    blk.durationMs = Math.max(1, Date.now() - blk.startedAt)
+    if (forcedStatus) {
+      blk.status = forcedStatus
+    } else if (/error\[|FAILED|panic:|command not found|not recognized|fatal:/i.test(blk.output)) {
+      blk.status = 'error'
+    } else {
+      blk.status = 'done'
+    }
+  }
+  activeBlockId = null
+}
+
+function recordSubmittedCommand(rawCmd: string) {
+  const cmd = rawCmd.trim()
+  if (!cmd) return
+  finalizeActiveBlock()
+  const id = `blk-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+  commandBlocks.value.push({
+    id,
+    command: cmd,
+    cwd: props.pane.cwd || '~',
+    startedAt: Date.now(),
+    status: 'running',
+    output: '',
+    collapsed: false,
+  })
+  if (commandBlocks.value.length > 50) {
+    commandBlocks.value.shift()
+  }
+  activeBlockId = id
+}
+
+async function handleRerunBlock(command: string, targetDeskId?: string) {
+  if (!targetDeskId || targetDeskId === activeDeskId.value) {
+    showBlocksView.value = false
+    recordSubmittedCommand(command)
+    await ws.sendCommand(
+      'pty_write',
+      { sessionId: props.pane.sessionId, data: `${command}\r` },
+      activeDeskId.value
+    )
+    handleFocus()
+    return
+  }
+  const spawned = gridStore.addShellPane(undefined, targetDeskId)
+  if (spawned) {
+    showBlocksView.value = false
+    setTimeout(() => {
+      ws.sendCommand(
+        'pty_write',
+        { sessionId: spawned.sessionId, data: `${command}\r` },
+        targetDeskId
+      ).catch(() => {})
+    }, 800)
+  }
+}
 
 function notifyPaneEvent(title: string, body: string) {
   if (typeof window === 'undefined' || !('Notification' in window)) return
@@ -509,6 +575,18 @@ onMounted(async () => {
       },
       activeDeskId.value
     ).catch((err) => console.error('pty_write error:', err))
+    if (data === '\x7f' || data === '\b') {
+      typedLineBuffer = typedLineBuffer.slice(0, -1)
+    } else if (data === '\x03' || data === '\x15') {
+      typedLineBuffer = ''
+    } else if (data.includes('\r') || data.includes('\n')) {
+      const parts = data.split(/\r?\n|\r/)
+      typedLineBuffer += parts[0] || ''
+      recordSubmittedCommand(typedLineBuffer)
+      typedLineBuffer = ''
+    } else if (!data.startsWith('\x1b')) {
+      typedLineBuffer += data
+    }
     if (paneStatus.value === 'needs_input' || paneStatus.value === 'done' || paneStatus.value === 'error') {
       paneStatus.value = 'idle'
     }
@@ -556,6 +634,12 @@ onMounted(async () => {
         if (isStarting.value && visible.length > 0) {
           isStarting.value = false
         }
+        if (activeBlockId && visible.length > 0) {
+          const blk = commandBlocks.value.find((b) => b.id === activeBlockId)
+          if (blk && blk.output.length < 8000) {
+            blk.output = (blk.output ? `${blk.output}\n${visible}` : visible).slice(0, 8000)
+          }
+        }
         if (payload.data?.includes('\x07')) {
           paneStatus.value = 'needs_input'
           notifyPaneEvent(
@@ -570,6 +654,7 @@ onMounted(async () => {
           if (statusTimer) clearTimeout(statusTimer)
           const lastLine = visible.split(/\r?\n/).pop()?.trim() || ''
           statusTimer = setTimeout(() => {
+            finalizeActiveBlock()
             if (paneStatus.value !== 'running') return
             const elapsed = Date.now() - runningStartedAt
             if (/\?\s*$|\[y\/n\]|\(y\/n\)|approve|confirm/i.test(lastLine)) {
@@ -624,6 +709,7 @@ onMounted(async () => {
         }
         isStarting.value = false
         if (statusTimer) clearTimeout(statusTimer)
+        finalizeActiveBlock(payload.code === 0 ? 'done' : 'error')
         paneStatus.value = payload.code === 0 ? 'done' : 'error'
         if (payload.code !== 0) {
           notifyPaneEvent(
@@ -780,6 +866,17 @@ function handleFocus() {
 
       <!-- Action buttons -->
       <div class="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          @click.stop="showBlocksView = !showBlocksView"
+          title="Toggle Command &amp; Agent Blocks"
+          class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+          :class="showBlocksView ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'"
+        >
+          <span>Blocks</span>
+          <span v-if="commandBlocks.length > 0" class="rounded bg-muted px-1 text-[9px] tabular-nums">{{ commandBlocks.length }}</span>
+        </button>
+
         <div ref="paneMenuRoot" class="relative">
           <Button
             variant="ghost"
@@ -839,6 +936,15 @@ function handleFocus() {
       @dragleave.self="isDragOver = false"
       @drop.prevent="handleFileDrop"
     >
+      <PaneBlocksView
+        v-if="showBlocksView"
+        :blocks="commandBlocks"
+        :deskId="activeDeskId"
+        :sessionId="pane.sessionId"
+        @close="showBlocksView = false; handleFocus()"
+        @rerun="handleRerunBlock"
+        @clear="commandBlocks = []"
+      />
       <div
         v-if="isDragOver || uploadingFile"
         class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 backdrop-blur-xs"
