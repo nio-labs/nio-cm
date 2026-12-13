@@ -176,10 +176,13 @@ impl PtyManager {
             cmd.arg(prefix_arg);
         }
 
-        if let Some(arg_list) = args {
+        if let Some(arg_list) = args.as_ref().filter(|a| !a.is_empty()) {
             for arg in arg_list {
                 cmd.arg(arg);
             }
+        } else if cfg!(windows) && shell_path.to_ascii_lowercase().ends_with("bash.exe") {
+            cmd.arg("-l");
+            cmd.env("CHERE_INVOKING", "1");
         }
 
         if let Some(dir) = cwd.as_deref() {
