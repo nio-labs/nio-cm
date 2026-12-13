@@ -112,6 +112,16 @@ impl PtyManager {
         cols: u32,
         rows: u32,
     ) -> Result<PtySession, String> {
+        if let Some(existing) = self.sessions.get(&session_id) {
+            let is_exited = existing.state.lock().map(|st| st.exited).unwrap_or(true);
+            if !is_exited {
+                return Ok(PtySession {
+                    id: session_id,
+                    pid: existing.pid,
+                });
+            }
+        }
+
         let mut shell_path = shell.unwrap_or_else(|| {
             if cfg!(target_os = "windows") {
                 "powershell.exe".to_string()
