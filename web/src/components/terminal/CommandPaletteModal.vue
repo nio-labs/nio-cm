@@ -4,12 +4,15 @@ import { useGridStore } from '../../stores/gridStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useWebSocket } from '../../composables/useWebSocket'
+import type { Desk } from '../../types'
 
 interface PaletteItem {
   id: string
   category: string
   title: string
   subtitle?: string
+  keepOpen?: boolean
   run: () => void | Promise<void>
 }
 
@@ -24,10 +27,78 @@ const gridStore = useGridStore()
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
+const ws = useWebSocket()
 
 const search = ref('')
 const selectedIndex = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
+
+function deskHandle(d: Desk): string {
+  return d.alias || d.hostname || d.name.toLowerCase().replace(/\s+/g, '-')
+}
+
+function matchDesksByMention(mention: string): Desk[] {
+  const m = mention.toLowerCase()
+  if (m === 'all') return deskStore.desks
+  const exact = deskStore.desks.filter(
+    (d) =>
+      d.alias?.toLowerCase() === m ||
+      d.name.toLowerCase() === m ||
+      d.hostname?.toLowerCase() === m
+  )
+  if (exact.length > 0) return exact
+  return deskStore.desks.filter(
+    (d) =>
+      d.alias?.toLowerCase().includes(m) ||
+      d.name.toLowerCase().includes(m) ||
+      d.hostname?.toLowerCase().includes(m)
+  )
+}
+
+function looksLikeShellCommand(text: string): boolean {
+  const t = text.trim()
+  if (t.startsWith('!')) return true
+  return /^(git|cargo|pnpm|npm|yarn|bun|ls|dir|cd|pwd|cat|echo|curl|docker|python|node|bash|sh|zsh|pwsh|powershell|make|cmake|go|rustc|rg|grep|find|mkdir|rm|cp|mv|kill|ps)\b/i.test(t)
+}
+
+function pickAgentForDesk(desk: Desk): string {
+  const preferred = settingsStore.activeAgentCommand
+  const avail = desk.available_agents
+  if (!avail || avail.length === 0 || avail.includes(preferred)) {
+    return preferred
+  }
+  return avail[0] || preferred
+}
+
+function dispatchToDesks(targets: Desk[], payload: string, mode: 'shell' | 'agent') {
+  const cleanPayload = payload.replace(/^!/, '').trim()
+  for (const desk of targets) {
+    if (mode === 'shell') {
+      const spawned = gridStore.addShellPane(undefined, desk.id)
+      if (spawned && cleanPayload) {
+        setTimeout(() => {
+          ws.sendCommand(
+            'pty_write',
+            { sessionId: spawned.sessionId, data: `${cleanPayload}\r` },
+            desk.id
+          ).catch(() => {})
+        }, 700)
+      }
+    } else {
+      const agentCmd = pickAgentForDesk(desk)
+      const spawned = gridStore.addPane(agentCmd, undefined, desk.id)
+      if (spawned && cleanPayload) {
+        setTimeout(() => {
+          ws.sendCommand(
+            'pty_write',
+            { sessionId: spawned.sessionId, data: `${cleanPayload}\r` },
+            desk.id
+          ).catch(() => {})
+        }, 1600)
+      }
+    }
+  }
+}
 
 const allItems = computed<PaletteItem[]>(() => {
   const items: PaletteItem[] = []
@@ -166,7 +237,112 @@ const allItems = computed<PaletteItem[]>(() => {
   return items
 })
 
+const routeItems = computed<PaletteItem[]>(() => {
+  const raw = search.value.trimStart()
+  if (!raw.startsWith('@') && !raw.startsWith('#')) return []
+
+  // Case 1: User is typing @mention without payload yet -> autocomplete handles
+  if (raw.startsWith('@') && !raw.includes(' ')) {
+    const partial = raw.slice(1).toLowerCase()
+    const items: PaletteItem[] = []
+    if ('all'.includes(partial)) {
+      items.push({
+        id: 'mention-all',
+        category: 'Mention',
+        title: '@all',
+        subtitle: `Broadcast to all ${deskStore.desks.length} Desks`,
+        keepOpen: true,
+        run: () => {
+          search.value = '@all '
+          nextTick(() => inputEl.value?.focus())
+        },
+      })
+    }
+    for (const d of deskStore.desks) {
+      const handle = deskHandle(d)
+      if (
+        !partial ||
+        handle.includes(partial) ||
+        d.name.toLowerCase().includes(partial) ||
+        (d.hostname && d.hostname.toLowerCase().includes(partial))
+      ) {
+        items.push({
+          id: `mention-${d.id}`,
+          category: 'Mention',
+          title: `@${handle}`,
+          subtitle: `${d.name}${d.available_agents?.length ? ` · ${d.available_agents.join(', ')}` : ''}`,
+          keepOpen: true,
+          run: () => {
+            search.value = `@${handle} `
+            nextTick(() => inputEl.value?.focus())
+          },
+        })
+      }
+    }
+    return items
+  }
+
+  // Case 2: @desk <payload> or #<intent>
+  let targets: Desk[] = []
+  let payload = ''
+  if (raw.startsWith('@')) {
+    const spaceIdx = raw.indexOf(' ')
+    const mention = raw.slice(1, spaceIdx).trim()
+    payload = raw.slice(spaceIdx + 1).trim()
+    targets = matchDesksByMention(mention)
+  } else {
+    const focused = gridStore.activePanes.find((p) => p.id === gridStore.focusedPaneId)
+    targets = [deskStore.getDesk(focused?.deskId)]
+    payload = raw.slice(1).trim()
+  }
+
+  if (!payload || targets.length === 0) return []
+
+  const targetNames = targets.length === deskStore.desks.length && targets.length > 1
+    ? 'All Desks'
+    : targets.map((d) => d.name).join(', ')
+  const isShell = looksLikeShellCommand(payload)
+  const items: PaletteItem[] = []
+
+  if (isShell) {
+    items.push({
+      id: 'route-shell-primary',
+      category: 'Router',
+      title: `Run in Shell on ${targetNames}`,
+      subtitle: payload.replace(/^!/, ''),
+      run: () => dispatchToDesks(targets, payload, 'shell'),
+    })
+    items.push({
+      id: 'route-agent-alt',
+      category: 'Router',
+      title: `Ask AI Agent on ${targetNames}`,
+      subtitle: payload,
+      run: () => dispatchToDesks(targets, payload, 'agent'),
+    })
+  } else {
+    items.push({
+      id: 'route-agent-primary',
+      category: 'Router',
+      title: `Ask AI Agent on ${targetNames}`,
+      subtitle: payload,
+      run: () => dispatchToDesks(targets, payload, 'agent'),
+    })
+    items.push({
+      id: 'route-shell-alt',
+      category: 'Router',
+      title: `Run in Shell on ${targetNames}`,
+      subtitle: payload,
+      run: () => dispatchToDesks(targets, payload, 'shell'),
+    })
+  }
+
+  return items
+})
+
 const filtered = computed(() => {
+  if (routeItems.value.length > 0) {
+    return routeItems.value.slice(0, 14)
+  }
   const q = search.value.trim().toLowerCase()
   if (!q) return allItems.value.slice(0, 14)
   return allItems.value
@@ -186,7 +362,9 @@ watch(filtered, () => {
 function executeItem(item?: PaletteItem) {
   if (!item) return
   item.run()
-  emit('close')
+  if (!item.keepOpen) {
+    emit('close')
+  }
 }
 
 function handleKeydown(ev: KeyboardEvent) {
@@ -231,7 +409,7 @@ onMounted(async () => {
           ref="inputEl"
           v-model="search"
           type="text"
-          placeholder="Search panes, desks, shortcuts, or actions…"
+          placeholder="Type @desk or #intent, or search panes, shortcuts, actions…"
           class="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
         />
         <kbd class="px-1.5 py-0.5 rounded bg-muted text-[10px] text-muted-foreground">Esc</kbd>

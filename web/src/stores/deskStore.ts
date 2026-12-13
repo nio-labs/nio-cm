@@ -123,12 +123,14 @@ export const useDeskStore = defineStore('desks', () => {
     return `${full}${sep}token=${encodeURIComponent(d.token)}`
   }
 
-  function addDesk(input: { name: string; url: string; token?: string; transport?: DeskTransport }): Desk {
+  function addDesk(input: { name: string; alias?: string; url: string; token?: string; transport?: DeskTransport }): Desk {
     const sId = sessionStore.activeSessionId
     const normalizedUrl = normalizeDeskWsUrl(input.url)
+    const cleanAlias = input.alias?.trim().replace(/^@+/, '').toLowerCase().replace(/\s+/g, '-') || undefined
     const desk: Desk = {
       id: `desk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       name: input.name.trim() || 'Remote Desk',
+      alias: cleanAlias,
       url: normalizedUrl,
       token: input.token?.trim() || undefined,
       transport: input.transport || inferDeskTransport(normalizedUrl),
@@ -159,6 +161,7 @@ export const useDeskStore = defineStore('desks', () => {
       version?: string
       auth_required?: boolean
       tailscale_peers?: TailscalePeerInfo[]
+      available_agents?: string[]
     }
   ) {
     if (Array.isArray(info.tailscale_peers)) {
@@ -174,6 +177,9 @@ export const useDeskStore = defineStore('desks', () => {
         cpu_cores: info.cpu_cores ?? localDesk.value.cpu_cores,
         version: info.version || localDesk.value.version,
         auth_required: info.auth_required ?? localDesk.value.auth_required,
+        available_agents: Array.isArray(info.available_agents)
+          ? info.available_agents
+          : localDesk.value.available_agents,
       }
       return
     }
@@ -187,6 +193,7 @@ export const useDeskStore = defineStore('desks', () => {
         if (info.cpu_cores !== undefined) target.cpu_cores = info.cpu_cores
         if (info.version) target.version = info.version
         if (info.auth_required !== undefined) target.auth_required = info.auth_required
+        if (Array.isArray(info.available_agents)) target.available_agents = info.available_agents
       }
     }
   }

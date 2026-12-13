@@ -12,6 +12,7 @@ export type DeskTransport = 'local' | 'lan' | 'tailscale' | 'cloudflared' | 'rai
 export interface Desk {
   id: string
   name: string
+  alias?: string
   url: string
   token?: string
   transport: DeskTransport
@@ -23,6 +24,7 @@ export interface Desk {
   cpu_cores?: number
   version?: string
   auth_required?: boolean
+  available_agents?: string[]
 }
 
 export interface TailscalePeerInfo {

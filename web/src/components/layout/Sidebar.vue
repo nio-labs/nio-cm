@@ -108,6 +108,7 @@ onUnmounted(() => {
 })
 const pairInput = ref('')
 const deskName = ref('')
+const deskAlias = ref('')
 const deskUrl = ref('')
 const deskToken = ref('')
 const deskError = ref('')
@@ -144,12 +145,14 @@ function submitAddDesk() {
   }
   const added = deskStore.addDesk({
     name: deskName.value.trim() || 'Remote Desk',
+    alias: deskAlias.value.trim() || undefined,
     url: deskUrl.value.trim(),
     token: deskToken.value.trim() || undefined,
   })
   ws.connect(added.id)
   pairInput.value = ''
   deskName.value = ''
+  deskAlias.value = ''
   deskUrl.value = ''
   deskToken.value = ''
   deskError.value = ''
@@ -421,14 +424,25 @@ function saveEdit() {
           </div>
         </div>
 
-        <div class="space-y-2">
-          <label class="block font-medium text-foreground">Desk name</label>
-          <input
-            v-model="deskName"
-            type="text"
-            placeholder="e.g. MacBook Air M1, T14, Railway"
-            class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs outline-none focus:border-primary"
-          />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="space-y-1.5">
+            <label class="block font-medium text-foreground">Desk name</label>
+            <input
+              v-model="deskName"
+              type="text"
+              placeholder="e.g. MacBook Air M1, T14"
+              class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs outline-none focus:border-primary"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <label class="block font-medium text-foreground">@alias (optional)</label>
+            <input
+              v-model="deskAlias"
+              type="text"
+              placeholder="e.g. m1, gpu, prod"
+              class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
+            />
+          </div>
         </div>
 
         <div class="space-y-2">

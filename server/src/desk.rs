@@ -186,6 +186,45 @@ pub fn detect_machine_type() -> &'static str {
     }
 }
 
+fn command_exists(bin: &str) -> bool {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+
+    if let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+    {
+        dirs.push(home.join(".nio").join("bin"));
+        dirs.push(home.join(".local").join("bin"));
+        dirs.push(home.join(".cargo").join("bin"));
+    }
+
+    for dir in dirs {
+        if cfg!(windows) {
+            for ext in ["", ".exe", ".cmd", ".bat"] {
+                if dir.join(format!("{bin}{ext}")).is_file() {
+                    return true;
+                }
+            }
+        } else if dir.join(bin).is_file() {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn detect_available_agents() -> Vec<String> {
+    const CANDIDATES: &[&str] = &[
+        "nio", "agy", "claude", "codex", "cline", "opencode", "kilo", "dolphin",
+    ];
+    CANDIDATES
+        .iter()
+        .filter(|name| command_exists(name))
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
 pub fn desk_info_json(port: u16) -> Value {
     let (self_ws, peers) = discover_tailscale(port);
     let cpu_cores = std::thread::available_parallelism()
@@ -204,6 +243,7 @@ pub fn desk_info_json(port: u16) -> Value {
         "tailscale_peers": peers,
         "storage_enabled": storage_cfg.enabled,
         "storage_root": storage_cfg.root_dir,
+        "available_agents": detect_available_agents(),
     })
 }
 
