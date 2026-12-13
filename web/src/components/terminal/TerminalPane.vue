@@ -12,8 +12,9 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
+import CodeEditorModal from './CodeEditorModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon } from '@hugeicons/core-free-icons'
+import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, CodeIcon } from '@hugeicons/core-free-icons'
 
 const props = defineProps<{
   pane: TerminalPane
@@ -82,6 +83,7 @@ const isFocused = computed(() => gridStore.focusedPaneId === props.pane.id)
 const isZoomed = computed(() => gridStore.zoomedPaneId === props.pane.id)
 
 const showCwdModal = ref(false)
+const showCodeEditorModal = ref(false)
 const showPaneMenu = ref(false)
 const showAgentMenu = ref(false)
 const showContinueMenu = ref(false)
@@ -678,7 +680,7 @@ function handleFocus() {
             :aria-expanded="showContinueMenu"
             class="inline-flex h-4 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
           >
-            <span>Continue to:</span>
+            <span>Continue to</span>
             <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
           </button>
 
@@ -702,6 +704,16 @@ function handleFocus() {
             </button>
           </div>
         </div>
+
+        <button
+          type="button"
+          @click.stop="showCodeEditorModal = true"
+          title="Open Code Editor"
+          class="inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
+        >
+          <HugeiconsIcon :icon="CodeIcon" class="h-2.5 w-2.5 shrink-0" />
+          <span>Editor</span>
+        </button>
       </div>
       <Button
         variant="ghost"
@@ -774,5 +786,11 @@ function handleFocus() {
         <Button variant="default" size="sm" @click="changeWorkingDirectory">Restart pane here</Button>
       </template>
     </AppModal>
+
+    <CodeEditorModal
+      v-if="showCodeEditorModal"
+      :initial-dir="pane.cwd || '~'"
+      @close="showCodeEditorModal = false"
+    />
   </div>
 </template>

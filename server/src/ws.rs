@@ -284,14 +284,15 @@ async fn handle_command(
             }))
         }
         "list_dirs" => {
-            let path = args["path"].as_str().unwrap_or("/");
+            let raw_path = args["path"].as_str().unwrap_or("~");
+            let path = expand_tilde(raw_path);
             let mut dirs = vec![];
 
             if path != "/" {
                 dirs.push("..".to_string());
             }
 
-            if let Ok(entries) = std::fs::read_dir(path) {
+            if let Ok(entries) = std::fs::read_dir(&path) {
                 for entry in entries.filter_map(Result::ok) {
                     if let Ok(ft) = entry.file_type() {
                         if ft.is_dir() {
@@ -303,8 +304,62 @@ async fn handle_command(
             dirs.sort();
             Ok(json!({ "dirs": dirs, "current": path }))
         }
+        "list_files" => {
+            let raw_path = args["path"].as_str().unwrap_or("~");
+            let path = expand_tilde(raw_path);
+            let mut dirs = vec![];
+            let mut files = vec![];
+
+            if path != "/" {
+                dirs.push("..".to_string());
+            }
+
+            if let Ok(entries) = std::fs::read_dir(&path) {
+                for entry in entries.filter_map(Result::ok) {
+                    if let Ok(ft) = entry.file_type() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if ft.is_dir() {
+                            dirs.push(name);
+                        } else if ft.is_file() {
+                            files.push(name);
+                        }
+                    }
+                }
+            }
+            dirs.sort();
+            files.sort();
+            Ok(json!({ "dirs": dirs, "files": files, "current": path }))
+        }
+        "read_file" => {
+            let raw_path = args["path"].as_str().ok_or("Missing path")?;
+            let path = expand_tilde(raw_path);
+            let meta =
+                std::fs::metadata(&path).map_err(|e| format!("Cannot stat '{path}': {e}"))?;
+            if meta.len() > 2 * 1024 * 1024 {
+                return Err("File exceeds 2 MiB editor limit".to_string());
+            }
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| format!("Cannot read '{path}' as UTF-8 text: {e}"))?;
+            Ok(json!({ "path": path, "content": content }))
+        }
+        "write_file" => {
+            let raw_path = args["path"].as_str().ok_or("Missing path")?;
+            let path = expand_tilde(raw_path);
+            let content = args["content"].as_str().ok_or("Missing content")?;
+            std::fs::write(&path, content).map_err(|e| format!("Failed to write '{path}': {e}"))?;
+            Ok(json!({ "status": "ok", "path": path, "bytes": content.len() }))
+        }
         _ => Err(format!("Unknown command: {}", cmd)),
     }
+}
+
+fn expand_tilde(raw: &str) -> String {
+    if raw == "~" || raw.starts_with("~/") || raw.starts_with("~\\") {
+        if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+            return raw.replacen('~', &home, 1);
+        }
+    }
+    raw.to_string()
 }
 
 fn which_command(cmd: &str) -> bool {
