@@ -221,11 +221,11 @@ function saveEdit() {
 
     </div>
 
-    <AppModal v-if="showSettingsModal" title="Settings" description="Make your workspace feel right." maxWidthClass="max-w-xl" @close="showSettingsModal = false">
+    <AppModal v-if="showSettingsModal" title="Settings" description="Make your workspace feel right." @close="showSettingsModal = false">
       <template #icon><HugeiconsIcon :icon="Settings01Icon" class="w-4 h-4" /></template>
           <div class="space-y-4">
             <!-- Tabs -->
-            <div class="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1 text-[11px]">
+            <div class="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-muted/60 p-1 text-[11px] no-scrollbar">
               <button
                 v-for="tab in [
                   { id: 'agent', label: 'Agent & Shell' },
@@ -238,7 +238,7 @@ function saveEdit() {
                 type="button"
                 @click="settingsTab = tab.id as any"
                 :class="[
-                  'flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 font-medium transition-colors',
+                  'shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 font-medium transition-colors',
                   settingsTab === tab.id ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                 ]"
               >
