@@ -2,6 +2,7 @@ mod desk;
 mod handoff;
 mod nio_setup;
 mod pty;
+mod tunnel;
 mod ws;
 
 use axum::{
@@ -165,6 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let router = Router::new()
         .route("/ws", get(ws_handler))
+        .route("/ws/tunnel", get(tunnel::ws_tunnel_handler))
         .route("/mcp", post(mcp_auth_handler))
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))

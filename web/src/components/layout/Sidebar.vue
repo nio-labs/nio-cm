@@ -19,6 +19,68 @@ const showAddDeskModal = ref(false)
 const detailDeskId = ref<string | null>(null)
 const detailDesk = computed(() => (detailDeskId.value ? deskStore.getDesk(detailDeskId.value) : null))
 
+interface PortForwardItem {
+  id: string
+  desk_id: string
+  remote_port: number
+  local_port: number
+}
+const portForwards = ref<PortForwardItem[]>([])
+const fwdRemotePort = ref<number>(3000)
+const fwdLocalPort = ref<number>(3000)
+const fwdError = ref('')
+
+async function refreshPortForwards() {
+  if (!ws.isConnected('local').value) return
+  try {
+    const res = await ws.sendCommand('port_forward_list', {}, 'local')
+    portForwards.value = res?.forwards || []
+  } catch (_) {}
+}
+
+watch(detailDeskId, (id) => {
+  fwdError.value = ''
+  if (id) {
+    void refreshPortForwards()
+  }
+})
+
+const deskForwards = computed(() => {
+  if (!detailDesk.value) return []
+  return portForwards.value.filter((f) => f.desk_id === detailDesk.value!.id)
+})
+
+async function startPortForward() {
+  if (!detailDesk.value) return
+  fwdError.value = ''
+  try {
+    await ws.sendCommand(
+      'port_forward_start',
+      {
+        deskId: detailDesk.value.id,
+        remoteUrl: detailDesk.value.url,
+        token: detailDesk.value.token,
+        remotePort: Number(fwdRemotePort.value),
+        localPort: Number(fwdLocalPort.value),
+      },
+      'local'
+    )
+    await refreshPortForwards()
+  } catch (e: any) {
+    fwdError.value = String(e)
+  }
+}
+
+async function stopPortForward(id: string) {
+  fwdError.value = ''
+  try {
+    await ws.sendCommand('port_forward_stop', { id }, 'local')
+    await refreshPortForwards()
+  } catch (e: any) {
+    fwdError.value = String(e)
+  }
+}
+
 const sidebarWidth = ref(
   Math.min(420, Math.max(180, Number(localStorage.getItem('niocm_sidebar_width')) || 224))
 )
@@ -437,9 +499,55 @@ function saveEdit() {
           <span class="text-muted-foreground">NioCM daemon</span>
           <span class="font-mono text-foreground">v{{ detailDesk.version }}</span>
         </div>
-        <div v-if="detailDesk.auth_required !== undefined" class="flex items-center justify-between py-1.5">
+        <div v-if="detailDesk.auth_required !== undefined" class="flex items-center justify-between py-1.5 border-b border-border/50">
           <span class="text-muted-foreground">Token auth</span>
           <span class="text-foreground">{{ detailDesk.auth_required ? 'Required' : 'Open (local)' }}</span>
+        </div>
+
+        <div class="pt-2 space-y-2">
+          <div class="font-medium text-foreground">Port Forwarding (TCP-over-WS)</div>
+          <div class="flex items-center gap-2">
+            <input
+              v-model.number="fwdRemotePort"
+              type="number"
+              min="1"
+              max="65535"
+              placeholder="Remote"
+              class="w-24 h-8 px-2 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
+              aria-label="Remote port"
+            />
+            <span class="text-muted-foreground">→</span>
+            <input
+              v-model.number="fwdLocalPort"
+              type="number"
+              min="1"
+              max="65535"
+              placeholder="Local"
+              class="w-24 h-8 px-2 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
+              aria-label="Local port"
+            />
+            <Button variant="outline" size="sm" class="h-8 ml-auto" @click="startPortForward">Forward</Button>
+          </div>
+          <div v-if="fwdError" class="text-[11px] text-destructive">{{ fwdError }}</div>
+          <div v-if="deskForwards.length" class="space-y-1">
+            <div
+              v-for="f in deskForwards"
+              :key="f.id"
+              class="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[11px]"
+            >
+              <a
+                :href="`http://localhost:${f.local_port}`"
+                target="_blank"
+                rel="noopener"
+                class="font-mono text-primary hover:underline"
+              >
+                :{{ f.remote_port }} → localhost:{{ f.local_port }}
+              </a>
+              <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px] text-destructive" @click="stopPortForward(f.id)">
+                Stop
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
 

@@ -272,6 +272,37 @@ async fn handle_command(
             }))
         }
         "get_desk_info" => Ok(crate::desk::desk_info_json(crate::desk::server_port())),
+        "port_forward_start" => {
+            let desk_id = args["deskId"].as_str().unwrap_or("remote").to_string();
+            let remote_url = args["remoteUrl"]
+                .as_str()
+                .ok_or("Missing remoteUrl")?
+                .to_string();
+            let token = args["token"].as_str().map(str::to_string);
+            let remote_port = args["remotePort"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .ok_or("Invalid remotePort")?;
+            let local_port = args["localPort"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .ok_or("Invalid localPort")?;
+            let info = crate::tunnel::start_port_forward(
+                desk_id,
+                remote_url,
+                token,
+                remote_port,
+                local_port,
+            )
+            .await?;
+            Ok(json!({ "forward": info }))
+        }
+        "port_forward_stop" => {
+            let id = args["id"].as_str().ok_or("Missing id")?;
+            let stopped = crate::tunnel::stop_port_forward(id);
+            Ok(json!({ "status": if stopped { "stopped" } else { "not_found" } }))
+        }
+        "port_forward_list" => Ok(json!({ "forwards": crate::tunnel::list_port_forwards() })),
         "save_handoff" => {
             let from_agent = args["fromAgent"].as_str().unwrap_or("unknown").to_string();
             let to_agent = args["toAgent"].as_str().unwrap_or("unknown").to_string();
