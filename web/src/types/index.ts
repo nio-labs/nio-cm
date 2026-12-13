@@ -17,8 +17,12 @@ export interface Desk {
   transport: DeskTransport
   isLocal?: boolean
   hostname?: string
+  machine_type?: string
   os?: string
   arch?: string
+  cpu_cores?: number
+  version?: string
+  auth_required?: boolean
 }
 
 export interface TailscalePeerInfo {

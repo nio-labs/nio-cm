@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useGridStore } from '../../stores/gridStore'
@@ -8,7 +8,7 @@ import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { MAX_WORKSPACES } from '../../stores/sessionStore'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon, LaptopAddIcon } from '@hugeicons/core-free-icons'
+import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon, LaptopAddIcon, ComputerActivityIcon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
@@ -16,6 +16,34 @@ const gridStore = useGridStore()
 const ws = useWebSocket()
 
 const showAddDeskModal = ref(false)
+const detailDeskId = ref<string | null>(null)
+const detailDesk = computed(() => (detailDeskId.value ? deskStore.getDesk(detailDeskId.value) : null))
+
+const sidebarWidth = ref(
+  Math.min(420, Math.max(180, Number(localStorage.getItem('niocm_sidebar_width')) || 224))
+)
+const isResizingSidebar = ref(false)
+
+function startSidebarResize(e: PointerEvent) {
+  if (isCollapsed.value) return
+  e.preventDefault()
+  isResizingSidebar.value = true
+  const onMove = (ev: PointerEvent) => {
+    sidebarWidth.value = Math.min(420, Math.max(180, ev.clientX))
+  }
+  const onUp = () => {
+    isResizingSidebar.value = false
+    localStorage.setItem('niocm_sidebar_width', String(sidebarWidth.value))
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+}
+
+onUnmounted(() => {
+  isResizingSidebar.value = false
+})
 const pairInput = ref('')
 const deskName = ref('')
 const deskUrl = ref('')
@@ -94,11 +122,19 @@ function saveEdit() {
 
 <template>
   <aside 
+    :style="isCollapsed ? undefined : { width: `${sidebarWidth}px` }"
     :class="[
-      'border-r border-border bg-card/60 flex flex-col justify-between select-none shrink-0 text-xs transition-all duration-300',
-      isCollapsed ? 'w-12 items-center' : 'w-56'
+      'relative border-r border-border bg-card/60 flex flex-col justify-between select-none shrink-0 text-xs',
+      isResizingSidebar ? '' : 'transition-all duration-300',
+      isCollapsed ? 'w-12 items-center' : ''
     ]"
   >
+    <div
+      v-if="!isCollapsed"
+      @pointerdown="startSidebarResize"
+      title="Drag to resize sidebar"
+      class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize z-20 hover:bg-primary/40 active:bg-primary/60 transition-colors"
+    ></div>
     <!-- Sessions Section -->
     <div
       class="p-2 space-y-3 flex-1 w-full flex flex-col"
@@ -252,6 +288,15 @@ function saveEdit() {
                 {{ d.os === 'windows' ? 'win' : d.os === 'darwin' ? 'mac' : 'lin' }}
               </span>
               <Button
+                variant="ghost"
+                size="icon"
+                @click.stop="detailDeskId = d.id"
+                title="Desk details"
+                class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-primary"
+              >
+                <HugeiconsIcon :icon="ComputerActivityIcon" class="w-2.5 h-2.5" />
+              </Button>
+              <Button
                 v-if="!d.isLocal"
                 variant="ghost"
                 size="icon"
@@ -343,6 +388,70 @@ function saveEdit() {
       <template #footer>
         <Button variant="ghost" size="sm" @click="showAddDeskModal = false">Cancel</Button>
         <Button variant="default" size="sm" @click="submitAddDesk">Connect Desk</Button>
+      </template>
+    </AppModal>
+
+    <AppModal
+      v-if="detailDesk"
+      :title="detailDesk.isLocal && detailDesk.hostname ? detailDesk.hostname : detailDesk.name"
+      description="Machine telemetry & connection details."
+      @close="detailDeskId = null"
+    >
+      <template #icon><HugeiconsIcon :icon="ComputerActivityIcon" class="w-4 h-4" /></template>
+      <div class="space-y-2.5 text-xs">
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">Status</span>
+          <span class="flex items-center gap-1.5 font-medium text-foreground">
+            <span
+              class="w-2 h-2 rounded-full"
+              :class="ws.isConnected(detailDesk.id).value ? 'bg-emerald-500' : ws.isConnecting(detailDesk.id).value ? 'bg-amber-500' : 'bg-muted-foreground/40'"
+            ></span>
+            {{ ws.isConnected(detailDesk.id).value ? 'Connected' : ws.isConnecting(detailDesk.id).value ? 'Connecting…' : 'Offline' }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">Machine name</span>
+          <span class="font-mono text-foreground">{{ detailDesk.hostname || detailDesk.name }}</span>
+        </div>
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">Machine type</span>
+          <span class="text-foreground">{{ detailDesk.machine_type || (detailDesk.isLocal ? 'Local Host' : 'Remote Host') }}</span>
+        </div>
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">OS / Arch</span>
+          <span class="font-mono text-foreground">{{ detailDesk.os || 'unknown' }}{{ detailDesk.arch ? ` (${detailDesk.arch})` : '' }}</span>
+        </div>
+        <div v-if="detailDesk.cpu_cores" class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">CPU cores</span>
+          <span class="font-mono text-foreground">{{ detailDesk.cpu_cores }}</span>
+        </div>
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">Transport</span>
+          <span class="uppercase text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-foreground">{{ detailDesk.transport }}</span>
+        </div>
+        <div class="flex items-center justify-between gap-4 py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground shrink-0">Endpoint</span>
+          <span class="font-mono text-[11px] text-foreground truncate">{{ detailDesk.url }}</span>
+        </div>
+        <div v-if="detailDesk.version" class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">NioCM daemon</span>
+          <span class="font-mono text-foreground">v{{ detailDesk.version }}</span>
+        </div>
+        <div v-if="detailDesk.auth_required !== undefined" class="flex items-center justify-between py-1.5">
+          <span class="text-muted-foreground">Token auth</span>
+          <span class="text-foreground">{{ detailDesk.auth_required ? 'Required' : 'Open (local)' }}</span>
+        </div>
+      </div>
+
+      <template #footer>
+        <Button variant="outline" size="sm" @click="ws.connect(detailDesk.id)">Reconnect</Button>
+        <Button
+          variant="default"
+          size="sm"
+          @click="gridStore.addAgentPane(undefined, undefined, detailDesk.id); detailDeskId = null"
+        >
+          Spawn Pane
+        </Button>
       </template>
     </AppModal>
 

@@ -168,12 +168,35 @@ pub fn discover_tailscale(port: u16) -> (Option<String>, Vec<TailscalePeer>) {
     (self_endpoint, peers)
 }
 
+pub fn detect_machine_type() -> &'static str {
+    if std::env::var_os("RAILWAY_ENVIRONMENT").is_some()
+        || std::env::var_os("KOYEB_APP_NAME").is_some()
+        || std::path::Path::new("/.dockerenv").exists()
+    {
+        return "Cloud Container";
+    }
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "Apple Silicon Mac",
+        ("macos", _) => "Intel Mac",
+        ("windows", "aarch64") => "Windows ARM64 PC",
+        ("windows", _) => "Windows x64 PC",
+        ("linux", "aarch64") => "Linux ARM64 Host",
+        ("linux", _) => "Linux x64 Host",
+        _ => "Workstation",
+    }
+}
+
 pub fn desk_info_json(port: u16) -> Value {
     let (self_ws, peers) = discover_tailscale(port);
+    let cpu_cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
     json!({
         "hostname": local_hostname(),
+        "machine_type": detect_machine_type(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "cpu_cores": cpu_cores,
         "version": env!("CARGO_PKG_VERSION"),
         "auth_required": auth_required(),
         "tailscale_ws_url": self_ws,

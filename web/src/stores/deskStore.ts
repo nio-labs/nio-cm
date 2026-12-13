@@ -107,7 +107,16 @@ export const useDeskStore = defineStore('desks', () => {
 
   function updateDeskMetadata(
     id: string,
-    info: { hostname?: string; os?: string; arch?: string; tailscale_peers?: TailscalePeerInfo[] }
+    info: {
+      hostname?: string
+      machine_type?: string
+      os?: string
+      arch?: string
+      cpu_cores?: number
+      version?: string
+      auth_required?: boolean
+      tailscale_peers?: TailscalePeerInfo[]
+    }
   ) {
     if (Array.isArray(info.tailscale_peers)) {
       tailscalePeers.value = info.tailscale_peers
@@ -116,16 +125,24 @@ export const useDeskStore = defineStore('desks', () => {
       localDesk.value = {
         ...localDesk.value,
         hostname: info.hostname || localDesk.value.hostname,
+        machine_type: info.machine_type || localDesk.value.machine_type,
         os: info.os || localDesk.value.os,
         arch: info.arch || localDesk.value.arch,
+        cpu_cores: info.cpu_cores ?? localDesk.value.cpu_cores,
+        version: info.version || localDesk.value.version,
+        auth_required: info.auth_required ?? localDesk.value.auth_required,
       }
       return
     }
     const target = remoteDesks.value.find((d) => d.id === id)
     if (target) {
       if (info.hostname) target.hostname = info.hostname
+      if (info.machine_type) target.machine_type = info.machine_type
       if (info.os) target.os = info.os
       if (info.arch) target.arch = info.arch
+      if (info.cpu_cores !== undefined) target.cpu_cores = info.cpu_cores
+      if (info.version) target.version = info.version
+      if (info.auth_required !== undefined) target.auth_required = info.auth_required
     }
   }
 
