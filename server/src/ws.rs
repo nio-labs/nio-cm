@@ -29,7 +29,11 @@ pub struct WsEvent {
     pub payload: Value,
 }
 
-pub async fn handle_socket(socket: WebSocket, pty_manager: Arc<Mutex<PtyManager>>) {
+pub async fn handle_socket_with_scope(
+    socket: WebSocket,
+    pty_manager: Arc<Mutex<PtyManager>>,
+    share_scope: Option<crate::share::ShareScope>,
+) {
     let (mut ws_sender, mut ws_receiver) = socket.split();
 
     // Internal channel for messages destined for the client (replies, events, pty streams)
@@ -54,16 +58,44 @@ pub async fn handle_socket(socket: WebSocket, pty_manager: Arc<Mutex<PtyManager>
                     let pty_ref = pty_manager.clone();
                     let tx_ref = tx.clone();
                     let sessions_ref = client_sessions.clone();
+                    let scope_ref = share_scope.clone();
 
                     tokio::spawn(async move {
-                        let res = handle_command(
-                            req.command.as_str(),
-                            req.args,
-                            pty_ref,
-                            tx_ref.clone(),
-                            sessions_ref,
-                        )
-                        .await;
+                        let res = if let Some(scope) = scope_ref {
+                            let req_sid = req
+                                .args
+                                .as_ref()
+                                .and_then(|a| a.get("sessionId").or_else(|| a.get("session_id")))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let allowed = req_sid == scope.session_id
+                                && matches!(
+                                    req.command.as_str(),
+                                    "pty_attach" | "pty_write" | "pty_resize"
+                                )
+                                && (!scope.read_only || req.command == "pty_attach");
+                            if !allowed {
+                                Err("Forbidden: scoped share session".to_string())
+                            } else {
+                                handle_command(
+                                    req.command.as_str(),
+                                    req.args,
+                                    pty_ref,
+                                    tx_ref.clone(),
+                                    sessions_ref,
+                                )
+                                .await
+                            }
+                        } else {
+                            handle_command(
+                                req.command.as_str(),
+                                req.args,
+                                pty_ref,
+                                tx_ref.clone(),
+                                sessions_ref,
+                            )
+                            .await
+                        };
                         let reply = match res {
                             Ok(val) => WsReply {
                                 id: req.id,

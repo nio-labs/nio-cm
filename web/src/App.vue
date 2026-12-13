@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import TopHeader from './components/layout/TopHeader.vue'
 import Sidebar from './components/layout/Sidebar.vue'
 import TerminalGrid from './components/terminal/TerminalGrid.vue'
+import SharedPaneGuestView from './components/terminal/SharedPaneGuestView.vue'
 import PwaStatus from './components/layout/PwaStatus.vue'
 import { usePwa } from './composables/usePwa'
 import { useSpatialNav } from './composables/useSpatialNav'
@@ -14,7 +15,13 @@ const gridStore = useGridStore()
 const ws = useWebSocket()
 const { isOnline } = usePwa()
 
+const shareToken = computed(() => {
+  if (typeof window === 'undefined') return ''
+  return new URLSearchParams(window.location.search).get('st') || ''
+})
+
 onMounted(() => {
+  if (shareToken.value) return
   ws.connect()
 
   // Auto-spawn first default agent pane if session is empty
@@ -25,7 +32,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="h-dvh w-screen flex flex-col bg-background text-foreground overflow-hidden font-sans" style="padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)">
+  <SharedPaneGuestView v-if="shareToken" :shareToken="shareToken" />
+  <div v-else class="h-dvh w-screen flex flex-col bg-background text-foreground overflow-hidden font-sans" style="padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)">
     <!-- Top Command Navigation Header -->
     <TopHeader />
 

@@ -4,6 +4,7 @@ mod handoff;
 mod memory;
 mod nio_setup;
 mod pty;
+mod share;
 mod storage;
 mod tunnel;
 mod ws;
@@ -228,6 +229,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::routing::any(storage::webdav_path_handler)
                 .layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
         )
+        .route(
+            "/api/shares",
+            get(share::list_shares_handler).post(share::create_share_handler),
+        )
+        .route(
+            "/api/shares/:id",
+            axum::routing::delete(share::revoke_share_handler),
+        )
+        .route("/api/share/info", get(share::share_info_handler))
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))
         .fallback(move |uri: Uri| {
@@ -310,16 +320,33 @@ async fn serve_embedded(uri: Uri) -> Response {
     (StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct WsQuery {
+    token: Option<String>,
+    st: Option<String>,
+}
+
 async fn ws_handler(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
-    Query(query): Query<desk::TokenQuery>,
+    Query(query): Query<WsQuery>,
     State(state): State<AppState>,
 ) -> Response {
-    if !desk::is_authorized(&headers, Some(&query)) {
-        return desk::unauthorized_response();
+    let token_q = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if desk::is_authorized(&headers, Some(&token_q)) {
+        return ws.on_upgrade(move |socket| {
+            ws::handle_socket_with_scope(socket, state.pty_manager, None)
+        });
     }
-    ws.on_upgrade(move |socket| ws::handle_socket(socket, state.pty_manager))
+    if let Some(scope) = share::validate_share_token(query.st.as_deref().or(query.token.as_deref()))
+    {
+        return ws.on_upgrade(move |socket| {
+            ws::handle_socket_with_scope(socket, state.pty_manager, Some(scope))
+        });
+    }
+    desk::unauthorized_response()
 }
 
 async fn mcp_auth_handler(

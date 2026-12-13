@@ -45,6 +45,78 @@ const isDragOver = ref(false)
 const uploadingFile = ref(false)
 const showBlocksView = ref(false)
 const commandBlocks = ref<CommandBlock[]>([])
+const showShareModal = ref(false)
+const shareReadOnly = ref(true)
+const shareTtlMinutes = ref(60)
+const activeShares = ref<Array<{ share_id: string; token: string; read_only: boolean; expires_at_ms: number }>>([])
+const shareStatusMsg = ref('')
+
+function buildShareUrl(grant: { share_id: string; token: string }): string {
+  const base = window.location.origin
+  return `${base}/?share=${encodeURIComponent(grant.share_id)}&st=${encodeURIComponent(grant.token)}`
+}
+
+async function fetchSharesForPane() {
+  try {
+    const url = deskStore.deskHttpUrl(
+      activeDeskId.value,
+      `/api/shares?session_id=${encodeURIComponent(props.pane.sessionId)}`
+    )
+    const res = await fetch(url)
+    const data = await res.json()
+    if (data?.ok && Array.isArray(data.shares)) {
+      activeShares.value = data.shares
+    }
+  } catch (_) {}
+}
+
+function openShareModal() {
+  showPaneMenu.value = false
+  shareStatusMsg.value = ''
+  showShareModal.value = true
+  fetchSharesForPane()
+}
+
+async function createShareLink() {
+  shareStatusMsg.value = ''
+  try {
+    const url = deskStore.deskHttpUrl(activeDeskId.value, '/api/shares')
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: props.pane.sessionId,
+        title: `${props.pane.title} (${deskStore.deskLabel(activeDeskId.value)})`,
+        read_only: shareReadOnly.value,
+        ttl_minutes: shareTtlMinutes.value,
+      }),
+    })
+    const data = await res.json()
+    if (data?.ok && data.share) {
+      const link = buildShareUrl(data.share)
+      await navigator.clipboard?.writeText(link).catch(() => {})
+      shareStatusMsg.value = 'Share link created & copied to clipboard.'
+      await fetchSharesForPane()
+    }
+  } catch (_) {
+    shareStatusMsg.value = 'Failed to create share link.'
+  }
+}
+
+async function revokeShareLink(shareId: string) {
+  try {
+    const url = deskStore.deskHttpUrl(activeDeskId.value, `/api/shares/${encodeURIComponent(shareId)}`)
+    await fetch(url, { method: 'DELETE' })
+    activeShares.value = activeShares.value.filter((s) => s.share_id !== shareId)
+  } catch (_) {}
+}
+
+async function copyShareUrl(grant: { share_id: string; token: string }) {
+  try {
+    await navigator.clipboard.writeText(buildShareUrl(grant))
+    shareStatusMsg.value = 'Copied share URL.'
+  } catch (_) {}
+}
 let typedLineBuffer = ''
 let activeBlockId: string | null = null
 let statusTimer: ReturnType<typeof setTimeout> | null = null
@@ -913,6 +985,14 @@ function handleFocus() {
               <HugeiconsIcon :icon="Maximize01Icon" v-else class="h-3.5 w-3.5 text-muted-foreground" />
               {{ isZoomed ? 'Restore grid' : 'Fullscreen pane' }}
             </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="openShareModal"
+            >
+              <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              Share live link
+            </button>
           </div>
         </div>
 
@@ -1155,5 +1235,58 @@ function handleFocus() {
       :desk-id="activeDeskId"
       @close="showCodeEditorModal = false"
     />
+
+    <AppModal
+      v-if="showShareModal"
+      title="Share Live Pane"
+      description="Create a scoped, expiring link for pair debugging (no full Desk token exposed)."
+      @close="showShareModal = false"
+    >
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+            <input type="radio" :value="true" v-model="shareReadOnly" class="accent-primary" />
+            <span>View-Only</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+            <input type="radio" :value="false" v-model="shareReadOnly" class="accent-primary" />
+            <span>Co-Pilot (Interactive)</span>
+          </label>
+          <select
+            v-model="shareTtlMinutes"
+            class="ml-auto px-2.5 py-1 rounded-md border border-border bg-background text-xs text-foreground outline-none"
+          >
+            <option :value="15">15 minutes</option>
+            <option :value="60">1 hour</option>
+            <option :value="1440">24 hours</option>
+          </select>
+        </div>
+
+        <Button variant="default" size="sm" @click="createShareLink">
+          Generate &amp; Copy Share Link
+        </Button>
+
+        <div v-if="shareStatusMsg" class="text-[11px] text-primary">{{ shareStatusMsg }}</div>
+
+        <div v-if="activeShares.length > 0" class="space-y-2 pt-2 border-t border-border/60">
+          <p class="text-[11px] font-medium text-muted-foreground">Active Share Links</p>
+          <div
+            v-for="s in activeShares"
+            :key="s.share_id"
+            class="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[11px]"
+          >
+            <span class="font-mono truncate">{{ s.share_id }}</span>
+            <Badge variant="outline" class="text-[10px]">{{ s.read_only ? 'View-Only' : 'Co-Pilot' }}</Badge>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button variant="ghost" size="sm" class="h-6 text-[10px]" @click="copyShareUrl(s)">Copy</Button>
+              <Button variant="ghost" size="sm" class="h-6 text-[10px] text-destructive" @click="revokeShareLink(s.share_id)">Revoke</Button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <Button variant="default" size="sm" @click="showShareModal = false">Done</Button>
+      </template>
+    </AppModal>
   </div>
 </template>
