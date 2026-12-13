@@ -2,7 +2,9 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
 pub const RING_CAP: usize = 256 * 1024;
@@ -43,8 +45,17 @@ pub struct SessionState {
     pub exit_code: Option<i32>,
     pub total: u64,
     pub detached_at: Option<std::time::Instant>,
+    pub last_output_ms: u128,
+    pub has_bell: bool,
     ring: VecDeque<u8>,
     ring_start: u64,
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 impl SessionState {
@@ -54,12 +65,18 @@ impl SessionState {
             exit_code: None,
             total: 0,
             detached_at: None,
+            last_output_ms: now_ms(),
+            has_bell: false,
             ring: VecDeque::new(),
             ring_start: 0,
         }
     }
 
     fn push(&mut self, bytes: &[u8]) {
+        if bytes.contains(&0x07) {
+            self.has_bell = true;
+        }
+        self.last_output_ms = now_ms();
         self.ring.extend(bytes.iter().copied());
         while self.ring.len() > RING_CAP {
             self.ring.pop_front();
@@ -96,6 +113,47 @@ pub struct PtySessionInfo {
     pub cwd: String,
     pub exited: bool,
     pub exit_code: Option<i32>,
+    pub status: String,
+    pub last_output_ms: u128,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PaneSnapshot {
+    pub session_id: String,
+    pub shell: String,
+    pub cwd: String,
+    pub scrollback_tail: String,
+    pub saved_at_ms: u128,
+}
+
+fn snapshots_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    Some(home.join(".nio").join("niodb").join("pane_snapshots.json"))
+}
+
+pub fn load_snapshots() -> Vec<PaneSnapshot> {
+    let Some(path) = snapshots_path() else {
+        return Vec::new();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<PaneSnapshot>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn take_snapshot_for_session(session_id: &str) -> Option<PaneSnapshot> {
+    let Some(path) = snapshots_path() else {
+        return None;
+    };
+    let mut all = load_snapshots();
+    let idx = all.iter().position(|s| s.session_id == session_id)?;
+    let found = all.remove(idx);
+    if let Ok(bytes) = serde_json::to_vec_pretty(&all) {
+        let _ = std::fs::write(path, bytes);
+    }
+    Some(found)
 }
 
 struct Session {
@@ -269,6 +327,18 @@ impl PtyManager {
             .map_err(|e| format!("Failed to get pty reader: {}", e))?;
 
         let state = Arc::new(Mutex::new(SessionState::new()));
+        if let Some(snap) = take_snapshot_for_session(&session_id) {
+            if !snap.scrollback_tail.trim().is_empty() {
+                let banner = format!(
+                    "\r\n\x1b[2m--- Restored scrollback snapshot ({}) ---\x1b[0m\r\n{}\r\n\x1b[2m--- Live session ---\x1b[0m\r\n",
+                    snap.cwd,
+                    snap.scrollback_tail.replace('\n', "\r\n")
+                );
+                if let Ok(mut st) = state.lock() {
+                    st.push(banner.as_bytes());
+                }
+            }
+        }
         let (feed_tx, mut feed_rx) = mpsc::channel::<Out>(FEED_CAP);
         let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel::<Ctrl>();
 
@@ -390,6 +460,9 @@ impl PtyManager {
 
     pub fn write(&mut self, session_id: &str, data: &str) -> Result<(), String> {
         if let Some(session) = self.sessions.get_mut(session_id) {
+            if let Ok(mut st) = session.state.lock() {
+                st.has_bell = false;
+            }
             session
                 .writer
                 .write_all(data.as_bytes())
@@ -449,15 +522,25 @@ impl PtyManager {
     }
 
     pub fn list_sessions(&self) -> Vec<PtySessionInfo> {
+        let now = now_ms();
         let mut items: Vec<PtySessionInfo> = self
             .sessions
             .iter()
             .map(|(id, s)| {
-                let (exited, exit_code) = s
+                let (exited, exit_code, last_output_ms, has_bell) = s
                     .state
                     .lock()
-                    .map(|st| (st.exited, st.exit_code))
-                    .unwrap_or((false, None));
+                    .map(|st| (st.exited, st.exit_code, st.last_output_ms, st.has_bell))
+                    .unwrap_or((false, None, 0, false));
+                let status = if exited {
+                    "exited".to_string()
+                } else if has_bell {
+                    "needs_input".to_string()
+                } else if now.saturating_sub(last_output_ms) < 2500 {
+                    "running".to_string()
+                } else {
+                    "idle".to_string()
+                };
                 PtySessionInfo {
                     session_id: id.clone(),
                     pid: s.pid,
@@ -465,11 +548,37 @@ impl PtyManager {
                     cwd: s.cwd.clone(),
                     exited,
                     exit_code,
+                    status,
+                    last_output_ms,
                 }
             })
             .collect();
         items.sort_by(|a, b| a.session_id.cmp(&b.session_id));
         items
+    }
+
+    pub fn save_snapshots(&self) -> Vec<PaneSnapshot> {
+        let now = now_ms();
+        let mut snapshots = Vec::new();
+        for (id, s) in &self.sessions {
+            let tail = self.read_tail(id, 40).unwrap_or_default();
+            snapshots.push(PaneSnapshot {
+                session_id: id.clone(),
+                shell: s.shell.clone(),
+                cwd: s.cwd.clone(),
+                scrollback_tail: tail,
+                saved_at_ms: now,
+            });
+        }
+        if let Some(path) = snapshots_path() {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Ok(bytes) = serde_json::to_vec_pretty(&snapshots) {
+                let _ = std::fs::write(path, bytes);
+            }
+        }
+        snapshots
     }
 
     pub fn read_tail(&self, session_id: &str, lines: usize) -> Result<String, String> {
@@ -500,6 +609,7 @@ impl PtyManager {
     }
 
     pub fn kill_all(&mut self) {
+        let _ = self.save_snapshots();
         for (_, session) in self.sessions.drain() {
             let _ = session.ctrl.send(Ctrl::Unsubscribe);
             let mut child = session.child.lock().unwrap();

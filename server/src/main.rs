@@ -1,4 +1,5 @@
 mod desk;
+mod files;
 mod handoff;
 mod memory;
 mod nio_setup;
@@ -185,6 +186,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/memory/recall", post(memory::recall_memory_handler))
         .route("/api/memory/capture", post(memory::capture_pane_handler))
+        .route(
+            "/api/files",
+            get(files::download_file_handler)
+                .post(files::upload_file_handler)
+                .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
+        )
+        .route("/api/panes/status", get(panes_status_handler))
+        .route(
+            "/api/snapshots",
+            get(snapshots_list_handler).post(snapshots_save_handler),
+        )
         .route("/health", get(health_handler))
         .route("/shutdown", post(shutdown_handler))
         .fallback(move |uri: Uri| {
@@ -302,6 +314,41 @@ async fn handoff_auth_handler(
         return desk::unauthorized_response();
     }
     handoff::get_handoff_http(path).await.into_response()
+}
+
+async fn panes_status_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mgr = state.pty_manager.lock().await;
+    Json(serde_json::json!({ "ok": true, "panes": mgr.list_sessions() })).into_response()
+}
+
+async fn snapshots_list_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    Json(serde_json::json!({ "ok": true, "snapshots": pty::load_snapshots() })).into_response()
+}
+
+async fn snapshots_save_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mgr = state.pty_manager.lock().await;
+    let snapshots = mgr.save_snapshots();
+    Json(serde_json::json!({ "ok": true, "snapshots": snapshots })).into_response()
 }
 
 async fn health_handler() -> impl IntoResponse {

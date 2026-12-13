@@ -317,6 +317,20 @@ pub async fn mcp_handler(
                             },
                             "required": ["query"]
                         }
+                    },
+                    {
+                        "name": "desk_transfer",
+                        "description": "Write or copy a file artifact onto this Desk's workspace or ~/.nio/uploads directory.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "filename": { "type": "string" },
+                                "cwd": { "type": "string" },
+                                "content": { "type": "string" },
+                                "source_path": { "type": "string" }
+                            },
+                            "required": ["filename"]
+                        }
                     }
                 ]
             }
@@ -497,6 +511,33 @@ pub async fn mcp_handler(
                     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
                     let res = crate::memory::recall_memories(query, desk_id, limit).await;
                     mcp_text_ok(id, &res)
+                }
+                "desk_transfer" => {
+                    let filename = args
+                        .get("filename")
+                        .and_then(Value::as_str)
+                        .unwrap_or("artifact.txt");
+                    let cwd = args.get("cwd").and_then(Value::as_str);
+                    let bytes_res =
+                        if let Some(src) = args.get("source_path").and_then(Value::as_str) {
+                            fs::read(src).map_err(|e| format!("Failed to read source_path: {e}"))
+                        } else {
+                            Ok(args
+                                .get("content")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .as_bytes()
+                                .to_vec())
+                        };
+                    match bytes_res
+                        .and_then(|bytes| crate::files::save_uploaded_bytes(filename, cwd, &bytes))
+                    {
+                        Ok((dest, name, size)) => mcp_text_ok(
+                            id,
+                            &json!({ "ok": true, "name": name, "path": dest.to_string_lossy(), "size": size }),
+                        ),
+                        Err(e) => mcp_err(id, -32000, e),
+                    }
                 }
                 _ => mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'")),
             }

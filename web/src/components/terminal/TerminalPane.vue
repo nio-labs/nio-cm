@@ -38,6 +38,65 @@ let unbindCwd: (() => void) | null = null
 let nioExitWasInterrupted = false
 let spawnPty: () => Promise<void> = async () => {}
 
+type PaneRunStatus = 'idle' | 'running' | 'needs_input' | 'done' | 'error'
+const paneStatus = ref<PaneRunStatus>('idle')
+const isDragOver = ref(false)
+const uploadingFile = ref(false)
+let statusTimer: ReturnType<typeof setTimeout> | null = null
+let runningStartedAt = 0
+
+function notifyPaneEvent(title: string, body: string) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return
+  if (document.visibilityState === 'visible' && isFocused.value) return
+  if (Notification.permission === 'granted') {
+    new Notification(title, { body })
+  } else if (Notification.permission === 'default') {
+    Notification.requestPermission().then((perm) => {
+      if (perm === 'granted') {
+        new Notification(title, { body })
+      }
+    }).catch(() => {})
+  }
+}
+
+async function handleFileDrop(ev: DragEvent) {
+  isDragOver.value = false
+  const files = ev.dataTransfer?.files
+  if (!files || files.length === 0) return
+  uploadingFile.value = true
+  try {
+    const uploadedPaths: string[] = []
+    for (const file of Array.from(files)) {
+      const params = new URLSearchParams({ name: file.name })
+      if (props.pane.cwd && props.pane.cwd !== '~') {
+        params.set('cwd', props.pane.cwd)
+      }
+      const url = deskStore.deskHttpUrl(activeDeskId.value, `/api/files?${params.toString()}`)
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      })
+      const data = await res.json()
+      if (data?.ok && data.path) {
+        uploadedPaths.push(data.path.includes(' ') ? `"${data.path}"` : data.path)
+      }
+    }
+    if (uploadedPaths.length > 0) {
+      await ws.sendCommand(
+        'pty_write',
+        { sessionId: props.pane.sessionId, data: `${uploadedPaths.join(' ')} ` },
+        activeDeskId.value
+      )
+      handleFocus()
+    }
+  } catch (err) {
+    console.error('Drop upload failed:', err)
+  } finally {
+    uploadingFile.value = false
+  }
+}
+
 function fitTerminalAndNotifyPty() {
   if (!fitAddon || !term) return
 
@@ -450,6 +509,9 @@ onMounted(async () => {
       },
       activeDeskId.value
     ).catch((err) => console.error('pty_write error:', err))
+    if (paneStatus.value === 'needs_input' || paneStatus.value === 'done' || paneStatus.value === 'error') {
+      paneStatus.value = 'idle'
+    }
   })
 
   term.onKey(({ domEvent }) => {
@@ -485,14 +547,47 @@ onMounted(async () => {
     // Listen for terminal output
     unbindOutput = ws.onEvent('pty_output', (payload) => {
       if (payload.sessionId === props.pane.sessionId && term) {
-        if (isStarting.value && payload.data) {
-          const visible = payload.data
-            .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-            .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
-            .trim()
-          if (visible.length > 0) {
-            isStarting.value = false
+        const visible = payload.data
+          ? payload.data
+              .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+              .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+              .trim()
+          : ''
+        if (isStarting.value && visible.length > 0) {
+          isStarting.value = false
+        }
+        if (payload.data?.includes('\x07')) {
+          paneStatus.value = 'needs_input'
+          notifyPaneEvent(
+            `${props.pane.title} needs input`,
+            `Pane #${props.pane.sequenceId || 1} (${deskStore.deskLabel(activeDeskId.value)})`
+          )
+        } else if (visible.length > 0) {
+          if (paneStatus.value !== 'running') {
+            runningStartedAt = Date.now()
           }
+          paneStatus.value = 'running'
+          if (statusTimer) clearTimeout(statusTimer)
+          const lastLine = visible.split(/\r?\n/).pop()?.trim() || ''
+          statusTimer = setTimeout(() => {
+            if (paneStatus.value !== 'running') return
+            const elapsed = Date.now() - runningStartedAt
+            if (/\?\s*$|\[y\/n\]|\(y\/n\)|approve|confirm/i.test(lastLine)) {
+              paneStatus.value = 'needs_input'
+              notifyPaneEvent(
+                `${props.pane.title} needs confirmation`,
+                lastLine.slice(0, 120)
+              )
+            } else if (elapsed >= 3000) {
+              paneStatus.value = 'done'
+              notifyPaneEvent(
+                `${props.pane.title} finished`,
+                `Pane #${props.pane.sequenceId || 1} completed.`
+              )
+            } else {
+              paneStatus.value = 'idle'
+            }
+          }, 2500)
         }
         if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
           nioExitWasInterrupted = true
@@ -528,6 +623,14 @@ onMounted(async () => {
           return
         }
         isStarting.value = false
+        if (statusTimer) clearTimeout(statusTimer)
+        paneStatus.value = payload.code === 0 ? 'done' : 'error'
+        if (payload.code !== 0) {
+          notifyPaneEvent(
+            `${props.pane.title} exited (${payload.code})`,
+            `Pane #${props.pane.sequenceId || 1} on ${deskStore.deskLabel(activeDeskId.value)}`
+          )
+        }
         term.write(`\r\n\x1b[90m[Process exited with code ${payload.code}]\x1b[0m\r\n`)
       }
     }, deskId)
@@ -591,6 +694,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
+  if (statusTimer) clearTimeout(statusTimer)
   if (resizeObserver) resizeObserver.disconnect()
   if (unbindOutput) unbindOutput()
   if (unbindExit) unbindExit()
@@ -638,6 +742,17 @@ function handleFocus() {
             <HugeiconsIcon :icon="Robot01Icon" v-if="settingsStore.isAgentCommand(pane.shell)" class="w-3.5 h-3.5 text-primary shrink-0" />
             <HugeiconsIcon :icon="CommandLineIcon" v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span class="font-normal text-[11px] truncate text-foreground">{{ pane.title }}</span>
+            <span
+              v-if="paneStatus !== 'idle'"
+              class="h-1.5 w-1.5 rounded-full shrink-0"
+              :class="{
+                'bg-primary animate-pulse': paneStatus === 'running',
+                'bg-amber-500 animate-pulse': paneStatus === 'needs_input',
+                'bg-emerald-500': paneStatus === 'done',
+                'bg-destructive': paneStatus === 'error',
+              }"
+              :title="`Status: ${paneStatus.replace('_', ' ')}`"
+            ></span>
             <HugeiconsIcon :icon="ArrowDown01Icon" class="w-3 h-3 text-muted-foreground shrink-0" />
           </button>
 
@@ -718,7 +833,20 @@ function handleFocus() {
     </div>
 
     <!-- Terminal Container -->
-    <div class="flex-1 w-full h-full min-h-0 relative">
+    <div
+      class="flex-1 w-full h-full min-h-0 relative"
+      @dragover.prevent="isDragOver = true"
+      @dragleave.self="isDragOver = false"
+      @drop.prevent="handleFileDrop"
+    >
+      <div
+        v-if="isDragOver || uploadingFile"
+        class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/80 backdrop-blur-xs"
+      >
+        <span class="text-xs font-medium text-primary">
+          {{ uploadingFile ? `Uploading to ${deskStore.deskLabel(activeDeskId)}…` : `Drop file to upload to ${deskStore.deskLabel(activeDeskId)}` }}
+        </span>
+      </div>
       <div
         v-if="isStarting"
         class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"

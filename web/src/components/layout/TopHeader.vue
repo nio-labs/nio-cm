@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useGridStore, MAX_PANES } from '../../stores/gridStore'
 import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
@@ -9,6 +9,7 @@ import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 import DeskMemoryModal from '../terminal/DeskMemoryModal.vue'
+import CommandPaletteModal from '../terminal/CommandPaletteModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
 
@@ -24,7 +25,23 @@ const sessionInput = ref<HTMLInputElement | null>(null)
 const showShortcutsModal = ref(false)
 const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
+const showCommandPalette = ref(false)
 const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sync'>('agent')
+
+function handlePaletteShortcut(ev: KeyboardEvent) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault()
+    showCommandPalette.value = !showCommandPalette.value
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handlePaletteShortcut)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handlePaletteShortcut)
+})
 
 async function toggleSyncDeskMemory(enabled: boolean) {
   settingsStore.setSyncDeskMemory(enabled)
@@ -178,6 +195,17 @@ function saveEdit() {
         <span>Shell</span>
       </Button>
 
+
+      <!-- Command Palette Button -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showCommandPalette = true"
+        title="Command Palette (Ctrl+K / Cmd+K)"
+        class="h-7 text-[11px] px-2 font-mono text-muted-foreground hover:text-foreground"
+      >
+        <span>⌘K</span>
+      </Button>
 
       <!-- Shared Desk Memory Button -->
       <Button
@@ -468,6 +496,13 @@ function saveEdit() {
     </AppModal>
 
     <DeskMemoryModal v-if="showMemoryModal" @close="showMemoryModal = false" />
+
+    <CommandPaletteModal
+      v-if="showCommandPalette"
+      @close="showCommandPalette = false"
+      @openMemory="showMemoryModal = true"
+      @openSettings="showSettingsModal = true"
+    />
 
     <AppModal v-if="showShortcutsModal" title="Keyboard shortcuts" description="Move between panes and manage your workspace." @close="showShortcutsModal = false">
       <template #icon><HugeiconsIcon :icon="KeyboardIcon" class="w-4 h-4" /></template>
