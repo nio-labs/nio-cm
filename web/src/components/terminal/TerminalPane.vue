@@ -680,7 +680,7 @@ function handleFocus() {
             :aria-expanded="showContinueMenu"
             class="inline-flex h-4 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
           >
-            <span>Continue to</span>
+            <span>Handoff</span>
             <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
           </button>
 
