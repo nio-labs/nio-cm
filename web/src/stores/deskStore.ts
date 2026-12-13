@@ -1,0 +1,143 @@
+import { defineStore } from 'pinia'
+import { computed, ref, watch } from 'vue'
+import type { Desk, DeskTransport, TailscalePeerInfo } from '../types'
+
+const STORAGE_KEY = 'niocm_desks'
+
+export function defaultLocalWsUrl(): string {
+  const loc = window.location
+  if ('__TAURI_INTERNALS__' in window) {
+    return 'ws://127.0.0.1:1422/ws'
+  }
+  if (loc.port === '5174') {
+    return `ws://${loc.hostname}:1422/ws`
+  }
+  const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${proto}//${loc.host}/ws`
+}
+
+export function normalizeDeskWsUrl(raw: string): string {
+  let url = raw.trim()
+  if (url.startsWith('http://')) url = `ws://${url.slice(7)}`
+  else if (url.startsWith('https://')) url = `wss://${url.slice(8)}`
+  else if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+    url = `ws://${url}`
+  }
+  try {
+    const parsed = new URL(url)
+    if (!parsed.pathname || parsed.pathname === '/') {
+      parsed.pathname = '/ws'
+    }
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}
+
+export function inferDeskTransport(url: string): DeskTransport {
+  const lower = url.toLowerCase()
+  if (lower.includes('.ts.net') || lower.includes('100.')) return 'tailscale'
+  if (lower.includes('trycloudflare.com') || lower.includes('cfargotunnel')) return 'cloudflared'
+  if (lower.includes('.railway.app') || lower.includes('up.railway.app')) return 'railway'
+  if (lower.includes('127.0.0.1') || lower.includes('localhost')) return 'local'
+  return 'lan'
+}
+
+export const useDeskStore = defineStore('desks', () => {
+  const remoteDesks = ref<Desk[]>([])
+  const tailscalePeers = ref<TailscalePeerInfo[]>([])
+
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved) {
+      const parsed = JSON.parse(saved)
+      if (Array.isArray(parsed)) {
+        remoteDesks.value = parsed.filter((d) => d && d.id && d.id !== 'local' && d.url)
+      }
+    }
+  } catch (_) {}
+
+  watch(
+    remoteDesks,
+    (list) => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+      } catch (_) {}
+    },
+    { deep: true }
+  )
+
+  const localDesk = ref<Desk>({
+    id: 'local',
+    name: 'Local',
+    url: defaultLocalWsUrl(),
+    transport: 'local',
+    isLocal: true,
+  })
+
+  const desks = computed<Desk[]>(() => [localDesk.value, ...remoteDesks.value])
+
+  function getDesk(id?: string): Desk {
+    const target = id || 'local'
+    return desks.value.find((d) => d.id === target) || localDesk.value
+  }
+
+  function deskLabel(id?: string): string {
+    return getDesk(id).name
+  }
+
+  function addDesk(input: { name: string; url: string; token?: string; transport?: DeskTransport }): Desk {
+    const normalizedUrl = normalizeDeskWsUrl(input.url)
+    const desk: Desk = {
+      id: `desk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: input.name.trim() || 'Remote Desk',
+      url: normalizedUrl,
+      token: input.token?.trim() || undefined,
+      transport: input.transport || inferDeskTransport(normalizedUrl),
+      isLocal: false,
+    }
+    remoteDesks.value.push(desk)
+    return desk
+  }
+
+  function removeDesk(id: string) {
+    if (id === 'local') return
+    remoteDesks.value = remoteDesks.value.filter((d) => d.id !== id)
+  }
+
+  function updateDeskMetadata(
+    id: string,
+    info: { hostname?: string; os?: string; arch?: string; tailscale_peers?: TailscalePeerInfo[] }
+  ) {
+    if (Array.isArray(info.tailscale_peers)) {
+      tailscalePeers.value = info.tailscale_peers
+    }
+    if (id === 'local') {
+      localDesk.value = {
+        ...localDesk.value,
+        hostname: info.hostname || localDesk.value.hostname,
+        os: info.os || localDesk.value.os,
+        arch: info.arch || localDesk.value.arch,
+      }
+      return
+    }
+    const target = remoteDesks.value.find((d) => d.id === id)
+    if (target) {
+      if (info.hostname) target.hostname = info.hostname
+      if (info.os) target.os = info.os
+      if (info.arch) target.arch = info.arch
+    }
+  }
+
+  return {
+    desks,
+    remoteDesks,
+    localDesk,
+    tailscalePeers,
+    getDesk,
+    deskLabel,
+    addDesk,
+    removeDesk,
+    updateDeskMetadata,
+  }
+})

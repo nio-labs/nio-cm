@@ -1,12 +1,68 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useDeskStore } from '../../stores/deskStore'
+import { useGridStore } from '../../stores/gridStore'
+import { useWebSocket } from '../../composables/useWebSocket'
+import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { MAX_WORKSPACES } from '../../stores/sessionStore'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
+const deskStore = useDeskStore()
+const gridStore = useGridStore()
+const ws = useWebSocket()
+
+const showAddDeskModal = ref(false)
+const pairInput = ref('')
+const deskName = ref('')
+const deskUrl = ref('')
+const deskToken = ref('')
+const deskError = ref('')
+
+onMounted(() => {
+  deskStore.remoteDesks.forEach((d) => ws.connect(d.id))
+})
+
+function applyPairJson() {
+  const raw = pairInput.value.trim()
+  if (!raw) return
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed.name) deskName.value = String(parsed.name)
+    if (parsed.url) deskUrl.value = String(parsed.url)
+    if (parsed.token) deskToken.value = String(parsed.token)
+    deskError.value = ''
+  } catch {
+    deskError.value = 'Invalid pairing JSON (expected {"name","url","token"})'
+  }
+}
+
+function submitAddDesk() {
+  if (!deskUrl.value.trim()) {
+    deskError.value = 'WebSocket URL is required'
+    return
+  }
+  const added = deskStore.addDesk({
+    name: deskName.value.trim() || 'Remote Desk',
+    url: deskUrl.value.trim(),
+    token: deskToken.value.trim() || undefined,
+  })
+  ws.connect(added.id)
+  pairInput.value = ''
+  deskName.value = ''
+  deskUrl.value = ''
+  deskToken.value = ''
+  deskError.value = ''
+  showAddDeskModal.value = false
+}
+
+function removeRemoteDesk(id: string) {
+  ws.disconnect(id)
+  deskStore.removeDesk(id)
+}
 
 const isCollapsed = ref(localStorage.getItem('niocm_sidebar_collapsed') === 'true')
 watch(isCollapsed, (collapsed) => {
@@ -152,7 +208,137 @@ function saveEdit() {
           </div>
         </div>
       </div>
+
+      <!-- Multi-Desk Machines Section -->
+      <div v-if="!isCollapsed" class="pt-4 mt-2 border-t border-border/70 space-y-2 w-full">
+        <div class="flex items-center justify-between px-0.5">
+          <span class="text-[10px] font-medium text-muted-foreground uppercase tracking-[0.14em]">
+            Desks
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            @click.stop="showAddDeskModal = true"
+            class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px] gap-0.5"
+            title="Add remote Desk (Tailscale, Cloudflared, Railway, LAN)"
+          >
+            <HugeiconsIcon :icon="Add01Icon" class="w-2.5 h-2.5" />
+            Add
+          </Button>
+        </div>
+
+        <div class="space-y-0.5">
+          <div
+            v-for="d in deskStore.desks"
+            :key="d.id"
+            @click="gridStore.addAgentPane(undefined, undefined, d.id)"
+            :title="`Click to spawn pane on ${d.name} (${d.url})`"
+            class="group flex items-center justify-between rounded-md px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground cursor-pointer transition-colors"
+          >
+            <div class="flex items-center gap-2 min-w-0 flex-1 pr-1">
+              <span
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :class="ws.isConnected(d.id).value ? 'bg-emerald-500' : ws.isConnecting(d.id).value ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'"
+              ></span>
+              <span class="truncate text-foreground/90">{{ d.name }}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
+                {{ d.os === 'windows' ? 'win' : d.os === 'darwin' ? 'mac' : 'lin' }}
+              </span>
+              <Button
+                v-if="!d.isLocal"
+                variant="ghost"
+                size="icon"
+                @click.stop="removeRemoteDesk(d.id)"
+                title="Remove Desk"
+                class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
+              >
+                <HugeiconsIcon :icon="Delete02Icon" class="w-2.5 h-2.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
+
+    <AppModal
+      v-if="showAddDeskModal"
+      title="Add Remote Desk"
+      description="Connect a machine via Tailscale, Cloudflared, Railway, or LAN."
+      @close="showAddDeskModal = false"
+    >
+      <div class="space-y-4">
+        <div class="space-y-1.5">
+          <label class="block font-medium text-foreground">Quick pair (paste `niocm --pair` JSON)</label>
+          <div class="flex items-center gap-2">
+            <input
+              v-model="pairInput"
+              @input="applyPairJson"
+              type="text"
+              placeholder='{"name":"macbook","url":"ws://...","token":"niocm_..."}'
+              class="min-w-0 flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/30 text-foreground text-[11px] font-mono outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+
+        <div v-if="deskStore.tailscalePeers.length" class="space-y-1.5">
+          <label class="block font-medium text-foreground">Tailscale peers</label>
+          <div class="max-h-24 overflow-y-auto rounded-md border border-border bg-muted/20 p-1 space-y-0.5">
+            <button
+              v-for="p in deskStore.tailscalePeers"
+              :key="p.id"
+              type="button"
+              @click="deskName = p.hostname; deskUrl = p.ws_url"
+              class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] hover:bg-muted"
+            >
+              <span class="flex items-center gap-1.5 truncate">
+                <span class="w-1.5 h-1.5 rounded-full" :class="p.online ? 'bg-emerald-500' : 'bg-muted-foreground/40'"></span>
+                <span class="truncate text-foreground">{{ p.hostname }}</span>
+              </span>
+              <span class="text-[10px] text-muted-foreground font-mono">{{ p.os }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block font-medium text-foreground">Desk name</label>
+          <input
+            v-model="deskName"
+            type="text"
+            placeholder="e.g. MacBook Air M1, T14, Railway"
+            class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="space-y-2">
+          <label class="block font-medium text-foreground">WebSocket URL</label>
+          <input
+            v-model="deskUrl"
+            type="text"
+            placeholder="ws://100.x.y.z:1422/ws or wss://app.up.railway.app/ws"
+            class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="space-y-2">
+          <label class="block font-medium text-foreground">Token (optional, NIOCM_TOKEN)</label>
+          <input
+            v-model="deskToken"
+            type="password"
+            placeholder="niocm_..."
+            class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
+          />
+        </div>
+
+        <div v-if="deskError" class="text-[11px] text-destructive">{{ deskError }}</div>
+      </div>
+
+      <template #footer>
+        <Button variant="ghost" size="sm" @click="showAddDeskModal = false">Cancel</Button>
+        <Button variant="default" size="sm" @click="submitAddDesk">Connect Desk</Button>
+      </template>
+    </AppModal>
 
     <div :class="['shrink-0 border-t border-border p-2', isCollapsed ? 'w-full flex justify-center' : '']">
       <Button

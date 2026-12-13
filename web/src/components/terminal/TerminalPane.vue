@@ -7,6 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalPane } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
+import { useDeskStore } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import Button from '../ui/Button.vue'
@@ -22,8 +23,10 @@ const props = defineProps<{
 }>()
 
 const gridStore = useGridStore()
+const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
 const ws = useWebSocket()
+const activeDeskId = computed(() => props.pane.deskId || 'local')
 
 const terminalEl = ref<HTMLElement | null>(null)
 let term: Terminal | null = null
@@ -56,11 +59,15 @@ function fitTerminalAndNotifyPty() {
         term.resize(Math.max(2, Math.floor(availableWidth / cellWidth)), term.rows)
       }
     }
-    ws.sendCommand('pty_resize', {
-      sessionId: props.pane.sessionId,
-      cols: term.cols,
-      rows: term.rows,
-    }).catch(() => {})
+    ws.sendCommand(
+      'pty_resize',
+      {
+        sessionId: props.pane.sessionId,
+        cols: term.cols,
+        rows: term.rows,
+      },
+      activeDeskId.value
+    ).catch(() => {})
   } catch (_) {}
 }
 
@@ -87,11 +94,13 @@ const showCodeEditorModal = ref(false)
 const showPaneMenu = ref(false)
 const showAgentMenu = ref(false)
 const showContinueMenu = ref(false)
+const showDeskMenu = ref(false)
 const isFooterCollapsed = ref(false)
 const isStarting = ref(true)
 const paneMenuRoot = ref<HTMLElement | null>(null)
 const agentMenuRoot = ref<HTMLElement | null>(null)
 const continueMenuRoot = ref<HTMLElement | null>(null)
+const deskMenuRoot = ref<HTMLElement | null>(null)
 const cwdInput = ref('')
 const cwdDirs = ref<string[]>([])
 const cwdLoading = ref(false)
@@ -118,10 +127,13 @@ function closeMenuOnOutsidePointer(event: PointerEvent) {
   if (!continueMenuRoot.value?.contains(event.target as Node)) {
     showContinueMenu.value = false
   }
+  if (!deskMenuRoot.value?.contains(event.target as Node)) {
+    showDeskMenu.value = false
+  }
 }
 
-watch([showPaneMenu, showAgentMenu, showContinueMenu], ([paneOpen, agentOpen, continueOpen]) => {
-  if (paneOpen || agentOpen || continueOpen) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
+watch([showPaneMenu, showAgentMenu, showContinueMenu, showDeskMenu], ([paneOpen, agentOpen, continueOpen, deskOpen]) => {
+  if (paneOpen || agentOpen || continueOpen || deskOpen) window.addEventListener('pointerdown', closeMenuOnOutsidePointer)
   else window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
 })
 
@@ -223,12 +235,16 @@ async function continueToAgent(command: string) {
 
   if (contextSnippet) {
     try {
-      const saved = await ws.sendCommand('save_handoff', {
-        fromAgent: fromLabel,
-        toAgent: toLabel,
-        cwd: props.pane.cwd,
-        context: contextSnippet,
-      })
+      const saved = await ws.sendCommand(
+        'save_handoff',
+        {
+          fromAgent: fromLabel,
+          toAgent: toLabel,
+          cwd: props.pane.cwd,
+          context: contextSnippet,
+        },
+        activeDeskId.value
+      )
       dataId = saved?.data_id || ''
     } catch (_) {}
     handoffPrompt = dataId
@@ -239,7 +255,7 @@ async function continueToAgent(command: string) {
   }
 
   try {
-    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
+    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId }, activeDeskId.value)
   } catch (_) {}
 
   const bridgeArgs = command === 'nio' || !handoffPrompt
@@ -254,10 +270,14 @@ async function continueToAgent(command: string) {
 
   if (command === 'nio' && handoffPrompt) {
     setTimeout(() => {
-      ws.sendCommand('pty_write', {
-        sessionId: props.pane.sessionId,
-        data: `${handoffPrompt}\r`,
-      }).catch(() => {})
+      ws.sendCommand(
+        'pty_write',
+        {
+          sessionId: props.pane.sessionId,
+          data: `${handoffPrompt}\r`,
+        },
+        activeDeskId.value
+      ).catch(() => {})
     }, 1500)
   }
 }
@@ -266,7 +286,7 @@ async function switchToAgent(command: string) {
   showAgentMenu.value = false
   if (command === props.pane.shell) return
   try {
-    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
+    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId }, activeDeskId.value)
   } catch (_) {}
   gridStore.switchPaneAgent(props.pane.id, command)
   term?.reset()
@@ -274,10 +294,36 @@ async function switchToAgent(command: string) {
   spawnPty()
 }
 
+async function switchToDesk(nextDeskId: string) {
+  showDeskMenu.value = false
+  const prevDeskId = activeDeskId.value
+  if (nextDeskId === prevDeskId) return
+  try {
+    await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId }, prevDeskId)
+  } catch (_) {}
+  gridStore.switchPaneDesk(props.pane.id, nextDeskId)
+  ws.connect(nextDeskId)
+  bindDeskEvents()
+  term?.reset()
+  term?.write(`\x1b[36m[Multi-Desk] Switched pane to ${deskStore.deskLabel(nextDeskId)}...\x1b[0m\r\n`)
+  await nextTick()
+  const connRef = ws.isConnected(nextDeskId)
+  if (connRef.value) {
+    spawnPty()
+  } else {
+    const unwatch = watch(connRef, (val) => {
+      if (val) {
+        spawnPty()
+        unwatch()
+      }
+    })
+  }
+}
+
 async function fetchDirs(path: string) {
   cwdLoading.value = true
   try {
-    const res = await ws.sendCommand('list_dirs', { path })
+    const res = await ws.sendCommand('list_dirs', { path }, activeDeskId.value)
     cwdDirs.value = res.dirs || []
     cwdInput.value = res.current || path
   } catch (e) {
@@ -315,7 +361,7 @@ async function changeWorkingDirectory() {
     gridStore.updatePaneCwd(props.pane.id, cwdInput.value.trim())
     // Kill existing PTY
     try {
-      await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId })
+      await ws.sendCommand('pty_kill', { sessionId: props.pane.sessionId }, activeDeskId.value)
     } catch (e) {}
     term?.reset()
     term?.write(`\x1b[36mRestarting in ${cwdInput.value.trim()}...\x1b[0m\r\n`)
@@ -324,11 +370,13 @@ async function changeWorkingDirectory() {
   showCwdModal.value = false
 }
 
+let bindDeskEvents: () => void = () => {}
+
 onMounted(async () => {
   if (!terminalEl.value) return
 
-  // Connect WebSocket if not connected
-  ws.connect()
+  // Connect WebSocket for this pane's Desk
+  ws.connect(activeDeskId.value)
 
   const initialPalette = settingsStore.getActiveTerminalPalette()
 
@@ -393,10 +441,14 @@ onMounted(async () => {
         nioExitWasInterrupted = false
       }
     }
-    ws.sendCommand('pty_write', {
-      sessionId: props.pane.sessionId,
-      data,
-    }).catch((err) => console.error('pty_write error:', err))
+    ws.sendCommand(
+      'pty_write',
+      {
+        sessionId: props.pane.sessionId,
+        data,
+      },
+      activeDeskId.value
+    ).catch((err) => console.error('pty_write error:', err))
   })
 
   term.onKey(({ domEvent }) => {
@@ -409,55 +461,64 @@ onMounted(async () => {
     }
   })
 
-  // Listen for terminal output
-  unbindOutput = ws.onEvent('pty_output', (payload) => {
-    if (payload.sessionId === props.pane.sessionId && term) {
-      if (isStarting.value && payload.data) {
-        const visible = payload.data
-          .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-          .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
-          .trim()
-        if (visible.length > 0) {
-          isStarting.value = false
+  bindDeskEvents = () => {
+    if (unbindOutput) unbindOutput()
+    if (unbindCwd) unbindCwd()
+    if (unbindExit) unbindExit()
+    const deskId = activeDeskId.value
+
+    // Listen for terminal output
+    unbindOutput = ws.onEvent('pty_output', (payload) => {
+      if (payload.sessionId === props.pane.sessionId && term) {
+        if (isStarting.value && payload.data) {
+          const visible = payload.data
+            .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+            .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+            .trim()
+          if (visible.length > 0) {
+            isStarting.value = false
+          }
         }
+        if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
+          nioExitWasInterrupted = true
+        }
+        term.write(matchNioHeaderToTerminalTheme(payload.data))
       }
-      if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
-        nioExitWasInterrupted = true
-      }
-      term.write(matchNioHeaderToTerminalTheme(payload.data))
-    }
-  })
+    }, deskId)
 
-  // Keep the footer path in sync with shell built-ins such as `cd`.
-  unbindCwd = ws.onEvent('pty_cwd', (payload) => {
-    if (payload.sessionId === props.pane.sessionId && typeof payload.cwd === 'string') {
-      gridStore.updatePaneCwd(props.pane.id, payload.cwd)
-    }
-  })
+    // Keep the footer path in sync with shell built-ins such as `cd`.
+    unbindCwd = ws.onEvent('pty_cwd', (payload) => {
+      if (payload.sessionId === props.pane.sessionId && typeof payload.cwd === 'string') {
+        gridStore.updatePaneCwd(props.pane.id, payload.cwd)
+      }
+    }, deskId)
 
-  // Listen for exit
-  unbindExit = ws.onEvent('pty_exit', async (payload) => {
-    if (payload.sessionId === props.pane.sessionId && term) {
-      if (props.pane.shell === 'nio' && nioExitWasInterrupted) {
-        const exitedSessionId = payload.sessionId
-        nioExitWasInterrupted = false
-        try {
-          await ws.sendCommand('pty_kill', { sessionId: exitedSessionId })
-        } catch (_) {}
-        gridStore.switchAgentPaneToShell(props.pane.id)
-        term.reset()
-        await nextTick()
-        spawnPty()
-        return
+    // Listen for exit
+    unbindExit = ws.onEvent('pty_exit', async (payload) => {
+      if (payload.sessionId === props.pane.sessionId && term) {
+        if (props.pane.shell === 'nio' && nioExitWasInterrupted) {
+          const exitedSessionId = payload.sessionId
+          nioExitWasInterrupted = false
+          try {
+            await ws.sendCommand('pty_kill', { sessionId: exitedSessionId }, deskId)
+          } catch (_) {}
+          gridStore.switchAgentPaneToShell(props.pane.id)
+          term.reset()
+          await nextTick()
+          spawnPty()
+          return
+        }
+        if (props.pane.shell === 'nio' && payload.code === 0 && !nioExitWasInterrupted) {
+          gridStore.closePane(props.pane.id)
+          return
+        }
+        isStarting.value = false
+        term.write(`\r\n\x1b[90m[Process exited with code ${payload.code}]\x1b[0m\r\n`)
       }
-      if (props.pane.shell === 'nio' && payload.code === 0 && !nioExitWasInterrupted) {
-        gridStore.closePane(props.pane.id)
-        return
-      }
-      isStarting.value = false
-      term.write(`\r\n\x1b[90m[Process exited with code ${payload.code}]\x1b[0m\r\n`)
-    }
-  })
+    }, deskId)
+  }
+
+  bindDeskEvents()
 
   // Wait for WS connection, then spawn PTY
   spawnPty = async () => {
@@ -468,24 +529,29 @@ onMounted(async () => {
 
     try {
       const isBridgeLaunch = props.pane.args?.[0] === 'bridge'
-      await ws.sendCommand('pty_spawn', {
-        sessionId: props.pane.sessionId,
-        shell: isBridgeLaunch ? 'nio' : props.pane.shell,
-        args: props.pane.args,
-        cwd: props.pane.cwd,
-        cols,
-        rows,
-      })
+      await ws.sendCommand(
+        'pty_spawn',
+        {
+          sessionId: props.pane.sessionId,
+          shell: isBridgeLaunch ? 'nio' : props.pane.shell,
+          args: props.pane.args,
+          cwd: props.pane.cwd,
+          cols,
+          rows,
+        },
+        activeDeskId.value
+      )
     } catch (e) {
       isStarting.value = false
       term?.write(`\r\n\x1b[31mFailed to spawn PTY: ${e}\x1b[0m\r\n`)
     }
   }
 
-  if (ws.connected.value) {
+  const deskConn = ws.isConnected(activeDeskId.value)
+  if (deskConn.value) {
     spawnPty()
   } else {
-    const unwatch = watch(ws.connected, (val) => {
+    const unwatch = watch(deskConn, (val) => {
       if (val) {
         spawnPty()
         unwatch()
@@ -714,6 +780,52 @@ function handleFocus() {
           <HugeiconsIcon :icon="CodeIcon" class="h-2.5 w-2.5 shrink-0" />
           <span>Editor</span>
         </button>
+
+        <div ref="deskMenuRoot" class="relative shrink-0">
+          <button
+            type="button"
+            @click.stop="showDeskMenu = !showDeskMenu"
+            @keydown.esc.stop="showDeskMenu = false"
+            title="Switch machine / Desk for this pane"
+            :aria-expanded="showDeskMenu"
+            class="inline-flex h-4 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full"
+              :class="ws.isConnected(activeDeskId).value ? 'bg-emerald-500' : 'bg-amber-500'"
+            ></span>
+            <span>{{ deskStore.deskLabel(activeDeskId) }}</span>
+            <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
+          </button>
+
+          <div
+            v-if="showDeskMenu"
+            class="absolute bottom-full left-0 z-50 mb-1 min-w-40 rounded-md border border-border bg-card p-1 shadow-lg"
+            @pointerdown.stop
+            @click.stop
+          >
+            <div class="px-2 py-1 text-[9px] font-medium text-muted-foreground border-b border-border/60 mb-0.5">
+              Switch Desk (Machine)
+            </div>
+            <button
+              v-for="d in deskStore.desks"
+              :key="d.id"
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-muted"
+              :class="activeDeskId === d.id ? 'bg-primary/10 text-primary font-medium' : 'text-foreground'"
+              @click="switchToDesk(d.id)"
+            >
+              <span class="flex items-center gap-1.5 truncate">
+                <span
+                  class="h-1.5 w-1.5 rounded-full shrink-0"
+                  :class="ws.isConnected(d.id).value ? 'bg-emerald-500' : 'bg-muted-foreground/50'"
+                ></span>
+                <span class="truncate">{{ d.name }}</span>
+              </span>
+              <span v-if="activeDeskId === d.id" class="text-[10px]">✓</span>
+            </button>
+          </div>
+        </div>
       </div>
       <Button
         variant="ghost"
@@ -790,6 +902,7 @@ function handleFocus() {
     <CodeEditorModal
       v-if="showCodeEditorModal"
       :initial-dir="pane.cwd || '~'"
+      :desk-id="activeDeskId"
       @close="showCodeEditorModal = false"
     />
   </div>

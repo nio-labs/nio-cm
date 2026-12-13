@@ -1,128 +1,192 @@
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import type { WsReply, WsEvent } from '../types'
+import { useDeskStore } from '../stores/deskStore'
 
-export function useWebSocket() {
-  const connected = ref(false)
-  const connecting = ref(false)
-  let socket: WebSocket | null = null
-  let reqId = 1
-  const pendingRequests = new Map<number, { resolve: (val: any) => void; reject: (err: any) => void }>()
-  const eventListeners = new Map<string, Set<(payload: any) => void>>()
+interface DeskConnection {
+  connected: Ref<boolean>
+  connecting: Ref<boolean>
+  socket: WebSocket | null
+  reqId: number
+  pendingRequests: Map<number, { resolve: (val: any) => void; reject: (err: any) => void }>
+  eventListeners: Map<string, Set<(payload: any) => void>>
+  reconnectTimer: ReturnType<typeof setTimeout> | null
+}
 
-  function getWsUrl(): string {
-    const loc = window.location
-    if ('__TAURI_INTERNALS__' in window) {
-      // Desktop (Tauri): bundled UI is served from tauri://localhost, so the
-      // daemon can never be reached via the page origin. Always use the loopback.
-      return 'ws://127.0.0.1:1422/ws'
+const pool = new Map<string, DeskConnection>()
+
+function getOrCreateConn(deskId = 'local'): DeskConnection {
+  let conn = pool.get(deskId)
+  if (!conn) {
+    conn = {
+      connected: ref(false),
+      connecting: ref(false),
+      socket: null,
+      reqId: 1,
+      pendingRequests: new Map(),
+      eventListeners: new Map(),
+      reconnectTimer: null,
     }
-    if (loc.port === '5174') {
-      // Vite dev server proxy
-      return `ws://${loc.hostname}:1422/ws`
+    pool.set(deskId, conn)
+  }
+  return conn
+}
+
+function buildAuthenticatedWsUrl(deskId: string): string {
+  const deskStore = useDeskStore()
+  const desk = deskStore.getDesk(deskId)
+  let url = desk.url
+  if (desk.token) {
+    try {
+      const parsed = new URL(url)
+      if (!parsed.searchParams.has('token')) {
+        parsed.searchParams.set('token', desk.token)
+      }
+      url = parsed.toString()
+    } catch {
+      const sep = url.includes('?') ? '&' : '?'
+      url = `${url}${sep}token=${encodeURIComponent(desk.token)}`
     }
-    const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${proto}//${loc.host}/ws`
+  }
+  return url
+}
+
+function connectDesk(deskId = 'local') {
+  const conn = getOrCreateConn(deskId)
+  if (conn.socket && (conn.socket.readyState === WebSocket.OPEN || conn.socket.readyState === WebSocket.CONNECTING)) {
+    return
+  }
+  if (conn.reconnectTimer) {
+    clearTimeout(conn.reconnectTimer)
+    conn.reconnectTimer = null
   }
 
-  function connect() {
-    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-      return
+  conn.connecting.value = true
+  const url = buildAuthenticatedWsUrl(deskId)
+  console.log(`[NioCM] Connecting to Desk '${deskId}':`, url.replace(/token=[^&]+/, 'token=***'))
+
+  try {
+    const socket = new WebSocket(url)
+    conn.socket = socket
+
+    socket.onopen = () => {
+      conn.connected.value = true
+      conn.connecting.value = false
+      console.log(`[NioCM] Desk '${deskId}' WebSocket connected`)
+      void sendDeskCommand('get_desk_info', {}, deskId)
+        .then((info) => {
+          if (info) {
+            useDeskStore().updateDeskMetadata(deskId, info)
+          }
+        })
+        .catch(() => {})
     }
 
-    connecting.value = true
-    const url = getWsUrl()
-    console.log('[NioCM] Connecting to WebSocket:', url)
-
-    try {
-      socket = new WebSocket(url)
-
-      socket.onopen = () => {
-        connected.value = true
-        connecting.value = false
-        console.log('[NioCM] WebSocket connected to backend daemon')
-      }
-
-      socket.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data)
-          if ('id' in msg && msg.id !== 0) {
-            // Reply to request
-            const reply = msg as WsReply
-            const pending = pendingRequests.get(reply.id)
-            if (pending) {
-              pendingRequests.delete(reply.id)
-              if (reply.ok) {
-                pending.resolve(reply.result)
-              } else {
-                pending.reject(new Error(reply.error || 'Request failed'))
-              }
-            }
-          } else if ('event' in msg) {
-            // Event broadcast
-            const ev = msg as WsEvent
-            const handlers = eventListeners.get(ev.event)
-            if (handlers) {
-              handlers.forEach((h) => h(ev.payload))
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data)
+        if ('id' in msg && msg.id !== 0) {
+          const reply = msg as WsReply
+          const pending = conn.pendingRequests.get(reply.id)
+          if (pending) {
+            conn.pendingRequests.delete(reply.id)
+            if (reply.ok) {
+              pending.resolve(reply.result)
+            } else {
+              pending.reject(new Error(reply.error || 'Request failed'))
             }
           }
-        } catch (e) {
-          console.error('[NioCM] Failed to parse incoming WebSocket message', e)
+        } else if ('event' in msg) {
+          const ev = msg as WsEvent
+          const handlers = conn.eventListeners.get(ev.event)
+          if (handlers) {
+            handlers.forEach((h) => h(ev.payload))
+          }
         }
+      } catch (e) {
+        console.error(`[NioCM] Failed to parse incoming WebSocket message on '${deskId}'`, e)
       }
-
-      socket.onclose = () => {
-        connected.value = false
-        connecting.value = false
-        console.warn('[NioCM] WebSocket disconnected. Reconnecting in 1500ms...')
-        setTimeout(connect, 1500)
-      }
-
-      socket.onerror = (err) => {
-        console.error('[NioCM] WebSocket error', err)
-      }
-    } catch (e) {
-      connecting.value = false
-      setTimeout(connect, 2000)
     }
-  }
 
-  function sendCommand<T = any>(command: string, args: Record<string, any> = {}): Promise<T> {
-    return new Promise((resolve, reject) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        return reject(new Error('WebSocket not connected'))
+    socket.onclose = () => {
+      conn.connected.value = false
+      conn.connecting.value = false
+      conn.socket = null
+      const deskExists = deskId === 'local' || useDeskStore().remoteDesks.some((d) => d.id === deskId)
+      if (!deskExists) return
+      console.warn(`[NioCM] Desk '${deskId}' disconnected. Reconnecting in 2000ms...`)
+      conn.reconnectTimer = setTimeout(() => connectDesk(deskId), 2000)
+    }
+
+    socket.onerror = (err) => {
+      console.error(`[NioCM] Desk '${deskId}' WebSocket error`, err)
+    }
+  } catch {
+    conn.connecting.value = false
+    conn.reconnectTimer = setTimeout(() => connectDesk(deskId), 2500)
+  }
+}
+
+function disconnectDesk(deskId: string) {
+  const conn = pool.get(deskId)
+  if (!conn) return
+  if (conn.reconnectTimer) {
+    clearTimeout(conn.reconnectTimer)
+    conn.reconnectTimer = null
+  }
+  conn.socket?.close()
+  conn.socket = null
+  conn.connected.value = false
+  conn.connecting.value = false
+  pool.delete(deskId)
+}
+
+function sendDeskCommand<T = any>(
+  command: string,
+  args: Record<string, any> = {},
+  deskId = 'local'
+): Promise<T> {
+  const conn = getOrCreateConn(deskId)
+  return new Promise((resolve, reject) => {
+    if (!conn.socket || conn.socket.readyState !== WebSocket.OPEN) {
+      return reject(new Error(`Desk '${deskId}' WebSocket not connected`))
+    }
+
+    const id = conn.reqId++
+    conn.pendingRequests.set(id, { resolve, reject })
+
+    setTimeout(() => {
+      if (conn.pendingRequests.has(id)) {
+        conn.pendingRequests.delete(id)
+        reject(new Error(`Command '${command}' timed out on '${deskId}'`))
       }
+    }, 30000)
 
-      const id = reqId++
-      pendingRequests.set(id, { resolve, reject })
+    conn.socket.send(JSON.stringify({ id, command, args }))
+  })
+}
 
-      // 30s timeout
-      setTimeout(() => {
-        if (pendingRequests.has(id)) {
-          pendingRequests.delete(id)
-          reject(new Error(`Command '${command}' timed out`))
-        }
-      }, 30000)
-
-      socket.send(JSON.stringify({ id, command, args }))
-    })
+function onDeskEvent(event: string, handler: (payload: any) => void, deskId = 'local') {
+  const conn = getOrCreateConn(deskId)
+  if (!conn.eventListeners.has(event)) {
+    conn.eventListeners.set(event, new Set())
   }
+  conn.eventListeners.get(event)!.add(handler)
 
-  function onEvent(event: string, handler: (payload: any) => void) {
-    if (!eventListeners.has(event)) {
-      eventListeners.set(event, new Set())
-    }
-    eventListeners.get(event)!.add(handler)
-
-    return () => {
-      eventListeners.get(event)?.delete(handler)
-    }
+  return () => {
+    conn.eventListeners.get(event)?.delete(handler)
   }
+}
 
+export function useWebSocket() {
+  const localConn = getOrCreateConn('local')
   return {
-    connected,
-    connecting,
-    connect,
-    sendCommand,
-    onEvent,
+    connected: localConn.connected,
+    connecting: localConn.connecting,
+    isConnected: (deskId = 'local') => getOrCreateConn(deskId).connected,
+    isConnecting: (deskId = 'local') => getOrCreateConn(deskId).connecting,
+    connect: connectDesk,
+    disconnect: disconnectDesk,
+    sendCommand: sendDeskCommand,
+    onEvent: onDeskEvent,
   }
 }

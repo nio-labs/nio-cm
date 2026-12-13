@@ -7,8 +7,33 @@ export interface AgentMetadata {
   lastAction?: string
 }
 
+export type DeskTransport = 'local' | 'lan' | 'tailscale' | 'cloudflared' | 'railway'
+
+export interface Desk {
+  id: string
+  name: string
+  url: string
+  token?: string
+  transport: DeskTransport
+  isLocal?: boolean
+  hostname?: string
+  os?: string
+  arch?: string
+}
+
+export interface TailscalePeerInfo {
+  id: string
+  hostname: string
+  dns_name: string
+  ip: string
+  os: string
+  online: boolean
+  ws_url: string
+}
+
 export interface TerminalPane {
   id: string
+  deskId?: string // Defaults to 'local'
   sessionId: string // ID matched with backend PTY session
   sequenceId: number
   title: string

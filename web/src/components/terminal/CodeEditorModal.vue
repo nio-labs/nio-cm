@@ -17,6 +17,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 
 const props = defineProps<{
   initialDir: string
+  deskId?: string
 }>()
 
 const emit = defineEmits<{
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 
 const ws = useWebSocket()
 const settingsStore = useSettingsStore()
+const activeDeskId = computed(() => props.deskId || 'local')
 
 const mode = ref<'picker' | 'editor'>('picker')
 const pickerDir = ref(props.initialDir || '~')
@@ -155,14 +157,15 @@ function buildMinimapExtension(enabled: boolean) {
 async function fetchEntries(targetPath: string) {
   pickerLoading.value = true
   pickerError.value = ''
-  if (!ws.connected.value) {
-    ws.connect()
+  const connectedRef = ws.isConnected(activeDeskId.value)
+  if (!connectedRef.value) {
+    ws.connect(activeDeskId.value)
     pickerError.value = 'Connecting to NioCM server…'
     pickerLoading.value = false
     return
   }
   try {
-    const res = await ws.sendCommand('list_files', { path: targetPath })
+    const res = await ws.sendCommand('list_files', { path: targetPath }, activeDeskId.value)
     pickerDirs.value = res.dirs || []
     pickerFiles.value = res.files || []
     pickerDir.value = res.current || targetPath
@@ -174,7 +177,7 @@ async function fetchEntries(targetPath: string) {
 }
 
 watch(
-  () => ws.connected.value,
+  () => ws.isConnected(activeDeskId.value).value,
   (connected) => {
     if (connected && mode.value === 'picker' && pickerError.value) {
       fetchEntries(pickerDir.value)
@@ -205,7 +208,7 @@ async function openFile(fileName: string) {
   pickerLoading.value = true
   pickerError.value = ''
   try {
-    const res = await ws.sendCommand('read_file', { path: fullPath })
+    const res = await ws.sendCommand('read_file', { path: fullPath }, activeDeskId.value)
     activeFilePath.value = res.path || fullPath
     savedContent.value = res.content ?? ''
     currentContent.value = savedContent.value
@@ -272,10 +275,14 @@ async function saveFile() {
   saving.value = true
   editorError.value = ''
   try {
-    await ws.sendCommand('write_file', {
-      path: activeFilePath.value,
-      content: currentContent.value,
-    })
+    await ws.sendCommand(
+      'write_file',
+      {
+        path: activeFilePath.value,
+        content: currentContent.value,
+      },
+      activeDeskId.value
+    )
     savedContent.value = currentContent.value
     saveNotice.value = 'Saved'
     setTimeout(() => {

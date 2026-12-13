@@ -104,7 +104,8 @@ export const useGridStore = defineStore('grid', () => {
     shell: string = 'nio',
     args?: string[],
     title?: string,
-    cwd?: string
+    cwd?: string,
+    deskId: string = 'local'
   ): TerminalPane | null {
     if (activePanes.value.length >= MAX_PANES) {
       console.warn(`[NioCM] Maximum limit of ${MAX_PANES} panes reached.`)
@@ -112,7 +113,6 @@ export const useGridStore = defineStore('grid', () => {
     }
 
     const sId = sessionStore.activeSessionId
-    const count = activePanes.value.length + 1
     const sequenceId = Math.max(0, ...activePanes.value.map(p => p.sequenceId || 0)) + 1
     const id = `pane-${sId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`
     const isAgent = settingsStore.isAgentCommand(shell)
@@ -121,12 +121,13 @@ export const useGridStore = defineStore('grid', () => {
 
     const newPane: TerminalPane = {
       id,
+      deskId,
       sessionId: id,
       sequenceId,
       title: defaultTitle,
       shell,
       args,
-      cwd: cwd || sessionStore.activeSession.cwd,
+      cwd: cwd || (deskId === 'local' ? sessionStore.activeSession.cwd : '~'),
       status: isAgent ? 'agent' : 'idle',
       agentMetadata: shell === 'nio' ? { model: 'kilo-auto', mode: 'build' } : undefined,
       createdAt: Date.now(),
@@ -137,8 +138,8 @@ export const useGridStore = defineStore('grid', () => {
     return newPane
   }
 
-  function addAgentPane(title?: string, cwd?: string): TerminalPane | null {
-    return addPane(settingsStore.activeAgentCommand, undefined, title, cwd)
+  function addAgentPane(title?: string, cwd?: string, deskId: string = 'local'): TerminalPane | null {
+    return addPane(settingsStore.activeAgentCommand, undefined, title, cwd, deskId)
   }
 
   function closePane(id: string) {
@@ -188,6 +189,14 @@ export const useGridStore = defineStore('grid', () => {
     pane.title = isAgent ? `${label} Agent #${pane.sequenceId}` : `Terminal #${pane.sequenceId}`
     pane.status = isAgent ? 'agent' : 'idle'
     pane.agentMetadata = command === 'nio' ? { model: 'kilo-auto', mode: 'build' } : undefined
+  }
+
+  function switchPaneDesk(id: string, deskId: string) {
+    const pane = activePanes.value.find((item) => item.id === id)
+    if (!pane) return
+    pane.deskId = deskId
+    pane.sessionId = `${id}-${deskId}-${Date.now()}`
+    pane.cwd = deskId === 'local' ? sessionStore.activeSession.cwd : '~'
   }
 
   function toggleZoom(id?: string) {
@@ -315,6 +324,7 @@ export const useGridStore = defineStore('grid', () => {
     updatePaneCwd,
     switchAgentPaneToShell,
     switchPaneAgent,
+    switchPaneDesk,
     toggleZoom,
     swapPanes,
     navigateSpatial,
