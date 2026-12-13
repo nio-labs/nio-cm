@@ -75,7 +75,16 @@ impl SessionState {
     fn replay_from(&self, from: u64) -> (u64, Vec<u8>) {
         let start = self.ring_start.max(from);
         let skip = (start - self.ring_start) as usize;
-        (start, self.ring.iter().skip(skip).copied().collect())
+        let raw: Vec<u8> = self.ring.iter().skip(skip).copied().collect();
+        // Strip terminal capability/cursor queries from historical replay so xterm.js
+        // does not emit phantom CPR (`\x1b[row;colR`) replies into the shell prompt.
+        let text = String::from_utf8_lossy(&raw)
+            .replace("\x1b[6n", "")
+            .replace("\x1b[?6n", "")
+            .replace("\x1b[0c", "")
+            .replace("\x1b[c", "")
+            .replace("\x1b[>c", "");
+        (start, text.into_bytes())
     }
 }
 
