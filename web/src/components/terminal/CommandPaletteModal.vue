@@ -20,6 +20,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'openMemory'): void
   (e: 'openStorage'): void
+  (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
 
@@ -143,6 +144,27 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Shared Desk Storage (Hub + WebDAV)',
       subtitle: 'Browse, upload, or mount Hub Desk storage',
       run: () => emit('openStorage'),
+    },
+    {
+      id: 'act-worktrees',
+      category: 'Action',
+      title: 'Git Worktree Agent Isolation',
+      subtitle: 'Create isolated branches for parallel agents',
+      run: () => emit('openTools', 'worktrees'),
+    },
+    {
+      id: 'act-vault',
+      category: 'Action',
+      title: 'Open .env Secret Vault',
+      subtitle: 'Manage and write .env files across Desks',
+      run: () => emit('openTools', 'vault'),
+    },
+    {
+      id: 'act-cron',
+      category: 'Action',
+      title: 'Open Scheduled Desk Jobs (Cron)',
+      subtitle: 'Schedule recurring builds & agent checks',
+      run: () => emit('openTools', 'cron'),
     },
     {
       id: 'act-settings',

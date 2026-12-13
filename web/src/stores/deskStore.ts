@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import type { Desk, DeskTransport, TailscalePeerInfo } from '../types'
+import type { Desk, DeskTelemetry, DeskTransport, TailscalePeerInfo } from '../types'
 import { useSessionStore } from './sessionStore'
 
 const STORAGE_KEY = 'niocm_desks'
@@ -162,6 +162,7 @@ export const useDeskStore = defineStore('desks', () => {
       auth_required?: boolean
       tailscale_peers?: TailscalePeerInfo[]
       available_agents?: string[]
+      telemetry?: DeskTelemetry
     }
   ) {
     if (Array.isArray(info.tailscale_peers)) {
@@ -180,6 +181,7 @@ export const useDeskStore = defineStore('desks', () => {
         available_agents: Array.isArray(info.available_agents)
           ? info.available_agents
           : localDesk.value.available_agents,
+        telemetry: info.telemetry || localDesk.value.telemetry,
       }
       return
     }
@@ -194,6 +196,7 @@ export const useDeskStore = defineStore('desks', () => {
         if (info.version) target.version = info.version
         if (info.auth_required !== undefined) target.auth_required = info.auth_required
         if (Array.isArray(info.available_agents)) target.available_agents = info.available_agents
+        if (info.telemetry) target.telemetry = info.telemetry
       }
     }
   }

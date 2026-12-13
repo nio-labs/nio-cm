@@ -235,9 +235,17 @@ pub fn save_memory(input: SaveMemoryInput) -> Result<DeskMemoryRecord, String> {
         repo,
         cwd,
         timestamp_ms: now_ms(),
-        summary,
-        decisions: input.decisions,
-        commands: input.commands,
+        summary: crate::vault::mask_secrets(&summary),
+        decisions: input
+            .decisions
+            .into_iter()
+            .map(|d| crate::vault::mask_secrets(&d))
+            .collect(),
+        commands: input
+            .commands
+            .into_iter()
+            .map(|c| crate::vault::mask_secrets(&c))
+            .collect(),
         tags: input.tags,
     };
 

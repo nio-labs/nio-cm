@@ -9,6 +9,14 @@ export interface AgentMetadata {
 
 export type DeskTransport = 'local' | 'lan' | 'tailscale' | 'cloudflared' | 'railway'
 
+export interface DeskTelemetry {
+  cpu_percent: number
+  mem_used_mb: number
+  mem_total_mb: number
+  disk_free_gb: number
+  disk_total_gb: number
+}
+
 export interface Desk {
   id: string
   name: string
@@ -25,6 +33,7 @@ export interface Desk {
   version?: string
   auth_required?: boolean
   available_agents?: string[]
+  telemetry?: DeskTelemetry
 }
 
 export interface TailscalePeerInfo {

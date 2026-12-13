@@ -1,3 +1,4 @@
+mod cron;
 mod desk;
 mod files;
 mod handoff;
@@ -7,6 +8,8 @@ mod pty;
 mod share;
 mod storage;
 mod tunnel;
+mod vault;
+mod worktree;
 mod ws;
 
 use axum::{
@@ -131,6 +134,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState {
         pty_manager: pty_manager.clone(),
     };
+    cron::start_cron_scheduler();
 
     // Clean shutdown handler for SIGINT/Ctrl+C
     {
@@ -174,6 +178,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mcp", post(mcp_auth_handler))
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))
+        .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
+        .route(
+            "/api/vault",
+            get(vault::list_vault_handler).post(vault::save_vault_handler),
+        )
+        .route("/api/vault/apply", post(vault::apply_vault_handler))
+        .route(
+            "/api/vault/:project",
+            axum::routing::delete(vault::delete_vault_handler),
+        )
+        .route(
+            "/api/worktrees",
+            get(worktree::list_worktrees_handler)
+                .post(worktree::create_worktree_handler)
+                .delete(worktree::remove_worktree_handler),
+        )
+        .route(
+            "/api/cron",
+            get(cron::list_cron_handler).post(cron::create_cron_handler),
+        )
+        .route("/api/cron/:id/run", post(cron::run_cron_handler))
+        .route("/api/cron/:id/toggle", post(cron::toggle_cron_handler))
+        .route(
+            "/api/cron/:id",
+            axum::routing::delete(cron::delete_cron_handler),
+        )
         .route(
             "/api/memory/config",
             get(memory::get_config_handler).post(memory::set_config_handler),

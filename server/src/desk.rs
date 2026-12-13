@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     process::Command,
-    sync::OnceLock,
+    sync::{LazyLock, Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -225,6 +225,160 @@ pub fn detect_available_agents() -> Vec<String> {
         .collect()
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct DeskTelemetry {
+    pub cpu_percent: u8,
+    pub mem_used_mb: u64,
+    pub mem_total_mb: u64,
+    pub disk_free_gb: f64,
+    pub disk_total_gb: f64,
+}
+
+static TELEMETRY_CACHE: LazyLock<Mutex<(u128, DeskTelemetry)>> =
+    LazyLock::new(|| Mutex::new((0, DeskTelemetry::default())));
+
+fn now_ms_desk() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+#[cfg(target_os = "windows")]
+fn sample_telemetry_os() -> DeskTelemetry {
+    let script = "$os=Get-CimInstance Win32_OperatingSystem; $cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $d=Get-PSDrive C; Write-Output \"$cpu|$([math]::Round($os.TotalVisibleMemorySize/1024))|$([math]::Round(($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/1024))|$([math]::Round($d.Free/1GB,1))|$([math]::Round(($d.Used+$d.Free)/1GB,1))\"";
+    let Ok(out) = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", script])
+        .output()
+    else {
+        return DeskTelemetry::default();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let parts: Vec<&str> = text.trim().split('|').collect();
+    if parts.len() < 5 {
+        return DeskTelemetry::default();
+    }
+    DeskTelemetry {
+        cpu_percent: parts[0]
+            .trim()
+            .parse::<f64>()
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0) as u8,
+        mem_total_mb: parts[1].trim().parse().unwrap_or(0),
+        mem_used_mb: parts[2].trim().parse().unwrap_or(0),
+        disk_free_gb: parts[3].trim().parse().unwrap_or(0.0),
+        disk_total_gb: parts[4].trim().parse().unwrap_or(0.0),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sample_telemetry_os() -> DeskTelemetry {
+    let mut t = DeskTelemetry::default();
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get() as f64)
+        .unwrap_or(1.0);
+    if let Ok(load) = std::fs::read_to_string("/proc/loadavg") {
+        if let Some(first) = load.split_whitespace().next() {
+            if let Ok(val) = first.parse::<f64>() {
+                t.cpu_percent = ((val / cores) * 100.0).clamp(0.0, 100.0) as u8;
+            }
+        }
+    }
+    if let Ok(mem) = std::fs::read_to_string("/proc/meminfo") {
+        let mut total_kb = 0u64;
+        let mut avail_kb = 0u64;
+        for line in mem.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                total_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                avail_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+            }
+        }
+        t.mem_total_mb = total_kb / 1024;
+        t.mem_used_mb = total_kb.saturating_sub(avail_kb) / 1024;
+    }
+    if let Ok(out) = Command::new("df").args(["-k", "."]).output() {
+        let txt = String::from_utf8_lossy(&out.stdout);
+        if let Some(line) = txt.lines().nth(1) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 4 {
+                let total_kb = cols[1].parse::<f64>().unwrap_or(0.0);
+                let avail_kb = cols[3].parse::<f64>().unwrap_or(0.0);
+                t.disk_total_gb = (total_kb / (1024.0 * 1024.0) * 10.0).round() / 10.0;
+                t.disk_free_gb = (avail_kb / (1024.0 * 1024.0) * 10.0).round() / 10.0;
+            }
+        }
+    }
+    t
+}
+
+#[cfg(target_os = "macos")]
+fn sample_telemetry_os() -> DeskTelemetry {
+    let mut t = DeskTelemetry::default();
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get() as f64)
+        .unwrap_or(1.0);
+    if let Ok(out) = Command::new("sysctl").args(["-n", "vm.loadavg"]).output() {
+        let txt = String::from_utf8_lossy(&out.stdout);
+        let first = txt
+            .trim()
+            .trim_start_matches('{')
+            .split_whitespace()
+            .next()
+            .unwrap_or("0");
+        if let Ok(val) = first.parse::<f64>() {
+            t.cpu_percent = ((val / cores) * 100.0).clamp(0.0, 100.0) as u8;
+        }
+    }
+    if let Ok(out) = Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
+        let bytes = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<u64>()
+            .unwrap_or(0);
+        t.mem_total_mb = bytes / (1024 * 1024);
+    }
+    if let Ok(out) = Command::new("df").args(["-k", "."]).output() {
+        let txt = String::from_utf8_lossy(&out.stdout);
+        if let Some(line) = txt.lines().nth(1) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 4 {
+                let total_kb = cols[1].parse::<f64>().unwrap_or(0.0);
+                let avail_kb = cols[3].parse::<f64>().unwrap_or(0.0);
+                t.disk_total_gb = (total_kb / (1024.0 * 1024.0) * 10.0).round() / 10.0;
+                t.disk_free_gb = (avail_kb / (1024.0 * 1024.0) * 10.0).round() / 10.0;
+            }
+        }
+    }
+    t
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn sample_telemetry_os() -> DeskTelemetry {
+    DeskTelemetry::default()
+}
+
+pub fn get_telemetry() -> DeskTelemetry {
+    let now = now_ms_desk();
+    if let Ok(guard) = TELEMETRY_CACHE.lock() {
+        if guard.0 > 0 && now.saturating_sub(guard.0) < 8_000 {
+            return guard.1.clone();
+        }
+    }
+    let fresh = sample_telemetry_os();
+    if let Ok(mut guard) = TELEMETRY_CACHE.lock() {
+        *guard = (now, fresh.clone());
+    }
+    fresh
+}
+
 pub fn desk_info_json(port: u16) -> Value {
     let (self_ws, peers) = discover_tailscale(port);
     let cpu_cores = std::thread::available_parallelism()
@@ -244,7 +398,18 @@ pub fn desk_info_json(port: u16) -> Value {
         "storage_enabled": storage_cfg.enabled,
         "storage_root": storage_cfg.root_dir,
         "available_agents": detect_available_agents(),
+        "telemetry": get_telemetry(),
     })
+}
+
+pub async fn desk_telemetry_handler(
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Response {
+    if !is_authorized(&headers, Some(&query)) {
+        return unauthorized_response();
+    }
+    Json(json!({ "ok": true, "telemetry": get_telemetry() })).into_response()
 }
 
 pub async fn desk_info_handler(headers: HeaderMap, Query(query): Query<TokenQuery>) -> Response {

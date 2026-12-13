@@ -10,6 +10,7 @@ import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 import DeskMemoryModal from '../terminal/DeskMemoryModal.vue'
 import SharedStorageModal from '../terminal/SharedStorageModal.vue'
+import DeskToolsModal from '../terminal/DeskToolsModal.vue'
 import CommandPaletteModal from '../terminal/CommandPaletteModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
@@ -26,7 +27,15 @@ const sessionInput = ref<HTMLInputElement | null>(null)
 const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
 const showStorageModal = ref(false)
+const showToolsModal = ref(false)
+const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
 const showCommandPalette = ref(false)
+
+function openTools(tab: 'worktrees' | 'vault' | 'cron') {
+  toolsInitialTab.value = tab
+  showSettingsModal.value = false
+  showToolsModal.value = true
+}
 const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sharing' | 'sync'>('agent')
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
@@ -448,6 +457,16 @@ function saveEdit() {
                 <p class="text-[11px] text-muted-foreground">Designate a Desk with large disk capacity as the Storage Hub, browse/upload files, or copy its WebDAV mount URL.</p>
                 <Button variant="outline" size="sm" @click="showSettingsModal = false; showStorageModal = true">Open Shared Desk Storage</Button>
               </div>
+
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
+                <p class="font-medium text-foreground">Desk Automation &amp; Isolation</p>
+                <p class="text-[11px] text-muted-foreground">Git Worktrees for parallel agents, .env Secret Vault, and Scheduled Desk Jobs.</p>
+                <div class="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" @click="openTools('worktrees')">Git Worktrees</Button>
+                  <Button variant="outline" size="sm" @click="openTools('vault')">.env Vault</Button>
+                  <Button variant="outline" size="sm" @click="openTools('cron')">Scheduled Jobs</Button>
+                </div>
+              </div>
             </div>
 
             <!-- Tab 5: Sync (Export / Import) -->
@@ -488,11 +507,18 @@ function saveEdit() {
 
     <SharedStorageModal v-if="showStorageModal" @close="showStorageModal = false" />
 
+    <DeskToolsModal
+      v-if="showToolsModal"
+      :initialTab="toolsInitialTab"
+      @close="showToolsModal = false"
+    />
+
     <CommandPaletteModal
       v-if="showCommandPalette"
       @close="showCommandPalette = false"
       @openMemory="showMemoryModal = true"
       @openStorage="showStorageModal = true"
+      @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />
   </header>

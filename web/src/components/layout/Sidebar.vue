@@ -341,43 +341,53 @@ function saveEdit() {
             :key="d.id"
             @click="gridStore.addAgentPane(undefined, undefined, d.id)"
             :title="`Click to spawn pane on ${d.name} (${d.url})`"
-            class="group flex items-center justify-between rounded-md px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground cursor-pointer transition-colors"
+            class="group rounded-md px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground cursor-pointer transition-colors"
           >
-            <div class="flex items-center gap-2 min-w-0 flex-1 pr-1">
-              <span
-                class="w-1.5 h-1.5 rounded-full shrink-0"
-                :class="ws.isConnected(d.id).value ? 'bg-emerald-500' : ws.isConnecting(d.id).value ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'"
-              ></span>
-              <span class="truncate text-foreground/90">{{ d.isLocal && d.hostname ? d.hostname : d.name }}</span>
-              <span
-                v-if="d.isLocal"
-                class="shrink-0 rounded bg-primary/10 px-1 py-0.2 text-[9px] font-medium text-primary"
-                title="This machine"
-              >this</span>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2 min-w-0 flex-1 pr-1">
+                <span
+                  class="w-1.5 h-1.5 rounded-full shrink-0"
+                  :class="ws.isConnected(d.id).value ? 'bg-emerald-500' : ws.isConnecting(d.id).value ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'"
+                ></span>
+                <span class="truncate text-foreground/90">{{ d.isLocal && d.hostname ? d.hostname : d.name }}</span>
+                <span
+                  v-if="d.isLocal"
+                  class="shrink-0 rounded bg-primary/10 px-1 py-0.2 text-[9px] font-medium text-primary"
+                  title="This machine"
+                >this</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
+                  {{ d.os === 'windows' ? 'win' : d.os === 'darwin' ? 'mac' : 'lin' }}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  @click.stop="detailDeskId = d.id"
+                  title="Desk details"
+                  class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-primary"
+                >
+                  <HugeiconsIcon :icon="ComputerActivityIcon" class="w-2.5 h-2.5" />
+                </Button>
+                <Button
+                  v-if="!d.isLocal"
+                  variant="ghost"
+                  size="icon"
+                  @click.stop="removeRemoteDesk(d.id)"
+                  title="Remove Desk"
+                  class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
+                >
+                  <HugeiconsIcon :icon="Delete02Icon" class="w-2.5 h-2.5" />
+                </Button>
+              </div>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
-                {{ d.os === 'windows' ? 'win' : d.os === 'darwin' ? 'mac' : 'lin' }}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                @click.stop="detailDeskId = d.id"
-                title="Desk details"
-                class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-primary"
-              >
-                <HugeiconsIcon :icon="ComputerActivityIcon" class="w-2.5 h-2.5" />
-              </Button>
-              <Button
-                v-if="!d.isLocal"
-                variant="ghost"
-                size="icon"
-                @click.stop="removeRemoteDesk(d.id)"
-                title="Remove Desk"
-                class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
-              >
-                <HugeiconsIcon :icon="Delete02Icon" class="w-2.5 h-2.5" />
-              </Button>
+            <div
+              v-if="d.telemetry && d.telemetry.mem_total_mb > 0"
+              class="mt-1 pl-3.5 flex items-center gap-2 text-[9px] font-mono text-muted-foreground/75 tabular-nums"
+            >
+              <span>CPU {{ d.telemetry.cpu_percent }}%</span>
+              <span>RAM {{ Math.round((d.telemetry.mem_used_mb / d.telemetry.mem_total_mb) * 100) }}%</span>
+              <span v-if="d.telemetry.disk_free_gb > 0">{{ d.telemetry.disk_free_gb }}G free</span>
             </div>
           </div>
         </div>

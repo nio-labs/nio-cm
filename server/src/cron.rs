@@ -1,0 +1,279 @@
+use crate::{desk, memory, vault};
+use axum::{
+    extract::{Path, Query},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{
+    fs,
+    path::PathBuf,
+    process::Stdio,
+    sync::{LazyLock, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::process::Command;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CronJob {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub cwd: String,
+    pub interval_minutes: u64,
+    pub enabled: bool,
+    #[serde(default)]
+    pub save_to_memory: bool,
+    #[serde(default)]
+    pub last_run_ms: u128,
+    #[serde(default)]
+    pub last_status: String,
+    #[serde(default)]
+    pub last_output: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCronRequest {
+    pub name: String,
+    pub command: String,
+    pub cwd: Option<String>,
+    pub interval_minutes: u64,
+    #[serde(default)]
+    pub save_to_memory: bool,
+}
+
+static CRON_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn cron_path() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".nio")
+        .join("niodb")
+        .join("cron_jobs.json")
+}
+
+pub fn load_jobs() -> Vec<CronJob> {
+    let _g = CRON_LOCK.lock().ok();
+    let Ok(raw) = fs::read_to_string(cron_path()) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<CronJob>>(&raw).unwrap_or_default()
+}
+
+fn save_jobs(jobs: &[CronJob]) {
+    let _g = CRON_LOCK.lock().ok();
+    let path = cron_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(jobs) {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+async fn execute_job(mut job: CronJob) -> CronJob {
+    let cwd = job.cwd.trim();
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", &job.command]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", &job.command]);
+        c
+    };
+    if !cwd.is_empty() && cwd != "~" && PathBuf::from(cwd).is_dir() {
+        cmd.current_dir(cwd);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let started = now_ms();
+    let (status_str, raw_out) =
+        match tokio::time::timeout(Duration::from_secs(120), cmd.output()).await {
+            Ok(Ok(out)) => {
+                let combined = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                let s = if out.status.success() { "ok" } else { "error" };
+                (s.to_string(), combined)
+            }
+            Ok(Err(e)) => ("error".to_string(), format!("Spawn error: {e}")),
+            Err(_) => (
+                "timeout".to_string(),
+                "Job timed out after 120s".to_string(),
+            ),
+        };
+
+    let masked = vault::mask_secrets(raw_out.trim());
+    let truncated: String = masked.chars().take(1000).collect();
+    job.last_run_ms = started;
+    job.last_status = status_str.clone();
+    job.last_output = truncated.clone();
+
+    if job.save_to_memory {
+        let _ = memory::save_memory(memory::SaveMemoryInput {
+            memory_id: None,
+            desk_id: None,
+            desk_name: None,
+            repo: None,
+            cwd: Some(job.cwd.clone()),
+            summary: format!("Scheduled job '{}' ({status_str}): {truncated}", job.name),
+            decisions: Vec::new(),
+            commands: vec![job.command.clone()],
+            tags: vec!["cron".to_string()],
+            force: true,
+        });
+    }
+    job
+}
+
+pub fn start_cron_scheduler() {
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            let jobs = load_jobs();
+            let now = now_ms();
+            let mut changed = false;
+            let mut updated = Vec::with_capacity(jobs.len());
+
+            for job in jobs {
+                let due = job.enabled
+                    && job.interval_minutes > 0
+                    && now.saturating_sub(job.last_run_ms)
+                        >= (job.interval_minutes as u128) * 60_000;
+                if due {
+                    let ran = execute_job(job).await;
+                    updated.push(ran);
+                    changed = true;
+                } else {
+                    updated.push(job);
+                }
+            }
+
+            if changed {
+                save_jobs(&updated);
+            }
+        }
+    });
+}
+
+pub async fn list_cron_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    Json(json!({ "ok": true, "jobs": load_jobs() })).into_response()
+}
+
+pub async fn create_cron_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<CreateCronRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    if req.name.trim().is_empty() || req.command.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Name and command are required" })),
+        )
+            .into_response();
+    }
+    let now = now_ms();
+    let job = CronJob {
+        id: format!("job_{now}"),
+        name: req.name.trim().to_string(),
+        command: req.command.trim().to_string(),
+        cwd: req
+            .cwd
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "~".to_string()),
+        interval_minutes: req.interval_minutes.clamp(1, 10_080),
+        enabled: true,
+        save_to_memory: req.save_to_memory,
+        last_run_ms: 0,
+        last_status: "pending".to_string(),
+        last_output: String::new(),
+    };
+    let mut jobs = load_jobs();
+    jobs.push(job.clone());
+    save_jobs(&jobs);
+    Json(json!({ "ok": true, "job": job })).into_response()
+}
+
+pub async fn run_cron_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Path(id): Path<String>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mut jobs = load_jobs();
+    let Some(pos) = jobs.iter().position(|j| j.id == id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "Job not found" })),
+        )
+            .into_response();
+    };
+    let ran = execute_job(jobs[pos].clone()).await;
+    jobs[pos] = ran.clone();
+    save_jobs(&jobs);
+    Json(json!({ "ok": true, "job": ran })).into_response()
+}
+
+pub async fn toggle_cron_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Path(id): Path<String>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mut jobs = load_jobs();
+    let Some(job) = jobs.iter_mut().find(|j| j.id == id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "error": "Job not found" })),
+        )
+            .into_response();
+    };
+    job.enabled = !job.enabled;
+    let cloned = job.clone();
+    save_jobs(&jobs);
+    Json(json!({ "ok": true, "job": cloned })).into_response()
+}
+
+pub async fn delete_cron_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Path(id): Path<String>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mut jobs = load_jobs();
+    let before = jobs.len();
+    jobs.retain(|j| j.id != id);
+    save_jobs(&jobs);
+    Json(json!({ "ok": jobs.len() < before, "id": id })).into_response()
+}
