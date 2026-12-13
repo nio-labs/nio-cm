@@ -262,7 +262,7 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
           <Button 
             variant="outline" 
             size="sm" 
-            @click="gridStore.addPane('bash')"
+            @click="gridStore.addShellPane()"
             class="gap-1.5"
           >
             <HugeiconsIcon :icon="CommandLineIcon" class="w-3.5 h-3.5" />

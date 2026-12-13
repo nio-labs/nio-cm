@@ -145,7 +145,8 @@ const switchableAgentOptions = computed(() => {
   if (customCmd) {
     list.push({ id: 'custom', label: `Custom (${customCmd})`, command: customCmd })
   }
-  list.push({ id: 'bash', label: 'Standard Shell', command: 'bash' })
+  const shellCmd = settingsStore.shellCommandForOs(deskStore.getDesk(activeDeskId.value).os)
+  list.push({ id: 'shell', label: `Standard Shell (${shellCmd})`, command: shellCmd })
   return list
 })
 

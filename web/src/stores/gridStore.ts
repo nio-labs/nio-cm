@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import type { TerminalPane } from '../types'
 import { useSessionStore } from './sessionStore'
 import { useSettingsStore } from './settingsStore'
+import { useDeskStore } from './deskStore'
 
 export const MAX_PANES = 10
 const STORAGE_KEY = 'niocm_grid'
@@ -10,6 +11,7 @@ const STORAGE_KEY = 'niocm_grid'
 export const useGridStore = defineStore('grid', () => {
   const sessionStore = useSessionStore()
   const settingsStore = useSettingsStore()
+  const deskStore = useDeskStore()
 
   // Local map of session_id -> TerminalPane[]
   const sessionPanes = ref<Record<string, TerminalPane[]>>({})
@@ -140,6 +142,12 @@ export const useGridStore = defineStore('grid', () => {
 
   function addAgentPane(title?: string, cwd?: string, deskId: string = 'local'): TerminalPane | null {
     return addPane(settingsStore.activeAgentCommand, undefined, title, cwd, deskId)
+  }
+
+  function addShellPane(title?: string, cwd?: string, deskId: string = 'local'): TerminalPane | null {
+    const os = deskStore.getDesk(deskId).os
+    const shellCmd = settingsStore.shellCommandForOs(os)
+    return addPane(shellCmd, undefined, title, cwd, deskId)
   }
 
   function closePane(id: string) {
@@ -319,6 +327,7 @@ export const useGridStore = defineStore('grid', () => {
     zoomedPaneId,
     addPane,
     addAgentPane,
+    addShellPane,
     closePane,
     setFocused,
     updatePaneCwd,

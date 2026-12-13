@@ -14,6 +14,51 @@ export interface AgentOption {
   command: string
 }
 
+export type DeskOs = 'windows' | 'macos' | 'linux'
+
+export interface ShellOption {
+  value: string
+  label: string
+}
+
+export const SHELL_OPTIONS_BY_OS: Record<DeskOs, ShellOption[]> = {
+  windows: [
+    { value: 'bash', label: 'Git Bash (Default)' },
+    { value: 'powershell.exe', label: 'Windows PowerShell' },
+    { value: 'pwsh.exe', label: 'PowerShell 7 (pwsh)' },
+    { value: 'cmd.exe', label: 'Command Prompt (cmd)' },
+  ],
+  macos: [
+    { value: '/bin/zsh', label: 'Zsh (Default)' },
+    { value: '/bin/bash', label: 'Bash' },
+    { value: 'fish', label: 'Fish' },
+    { value: '/bin/sh', label: 'POSIX sh' },
+  ],
+  linux: [
+    { value: '/bin/bash', label: 'Bash (Default)' },
+    { value: 'zsh', label: 'Zsh' },
+    { value: 'fish', label: 'Fish' },
+    { value: '/bin/sh', label: 'POSIX sh' },
+  ],
+}
+
+export function normalizeDeskOs(raw?: string): DeskOs {
+  const lower = (raw || '').toLowerCase()
+  if (lower.includes('win')) return 'windows'
+  if (lower.includes('mac') || lower.includes('darwin')) return 'macos'
+  if (lower.includes('linux')) return 'linux'
+  const nav = typeof navigator !== 'undefined' ? navigator.userAgent.toLowerCase() : ''
+  if (nav.includes('win')) return 'windows'
+  if (nav.includes('mac')) return 'macos'
+  return 'linux'
+}
+
+export const DEFAULT_SHELL_BY_OS: Record<DeskOs, string> = {
+  windows: 'bash',
+  macos: '/bin/zsh',
+  linux: '/bin/bash',
+}
+
 export const AGENT_OPTIONS: AgentOption[] = [
   { id: 'nio', label: 'NioAI (Default)', shortLabel: 'NioAI', command: 'nio' },
   { id: 'agy', label: 'AGY (Antigravity)', shortLabel: 'AGY', command: 'agy' },
@@ -54,6 +99,7 @@ export const DEFAULT_FONT = FONT_FAMILIES[0].value
 export const useSettingsStore = defineStore('settings', () => {
   const defaultAgent = ref<string>('nio')
   const customAgentCommand = ref<string>('')
+  const defaultShellByOs = ref<Record<DeskOs, string>>({ ...DEFAULT_SHELL_BY_OS })
   const terminalTheme = ref<string>('aurora-light')
   const fontFamily = ref<string>(DEFAULT_FONT)
   const terminalFontSize = ref<number>(12)
@@ -71,6 +117,12 @@ export const useSettingsStore = defineStore('settings', () => {
       }
       if (typeof parsed.customAgentCommand === 'string') {
         customAgentCommand.value = parsed.customAgentCommand
+      }
+      if (parsed.defaultShellByOs && typeof parsed.defaultShellByOs === 'object') {
+        defaultShellByOs.value = {
+          ...DEFAULT_SHELL_BY_OS,
+          ...parsed.defaultShellByOs,
+        }
       }
       if (parsed.terminalTheme && parsed.terminalTheme !== 'match-ui') {
         terminalTheme.value = parsed.terminalTheme
@@ -197,6 +249,7 @@ const THEME_ACCENTS: Record<string, string> = {
       JSON.stringify({
         defaultAgent: defaultAgent.value,
         customAgentCommand: customAgentCommand.value,
+        defaultShellByOs: defaultShellByOs.value,
         terminalTheme: terminalTheme.value,
         fontFamily: fontFamily.value,
         terminalFontSize: terminalFontSize.value,
@@ -256,6 +309,85 @@ const THEME_ACCENTS: Record<string, string> = {
     saveSettings()
   }
 
+  function setDefaultShellForOs(os: DeskOs, shell: string) {
+    defaultShellByOs.value = {
+      ...defaultShellByOs.value,
+      [os]: shell,
+    }
+    saveSettings()
+  }
+
+  function shellCommandForOs(rawOs?: string): string {
+    const os = normalizeDeskOs(rawOs)
+    return defaultShellByOs.value[os] || DEFAULT_SHELL_BY_OS[os]
+  }
+
+  function resetSettings() {
+    defaultAgent.value = 'nio'
+    customAgentCommand.value = ''
+    defaultShellByOs.value = { ...DEFAULT_SHELL_BY_OS }
+    terminalTheme.value = 'aurora-light'
+    fontFamily.value = DEFAULT_FONT
+    terminalFontSize.value = 12
+    cursorStyle.value = 'bar'
+    cursorBlink.value = true
+    copyOnSelect.value = true
+    uiScale.value = 1
+    document.documentElement.style.fontSize = '16px'
+    saveSettings()
+  }
+
+  function exportConfigJson(): string {
+    let desks: unknown = {}
+    try {
+      desks = JSON.parse(localStorage.getItem('niocm_desks') || '{}')
+    } catch (_) {}
+    return JSON.stringify(
+      {
+        version: 1,
+        settings: {
+          defaultAgent: defaultAgent.value,
+          customAgentCommand: customAgentCommand.value,
+          defaultShellByOs: defaultShellByOs.value,
+          terminalTheme: terminalTheme.value,
+          fontFamily: fontFamily.value,
+          terminalFontSize: terminalFontSize.value,
+          cursorStyle: cursorStyle.value,
+          cursorBlink: cursorBlink.value,
+          copyOnSelect: copyOnSelect.value,
+          uiScale: uiScale.value,
+        },
+        desks,
+      },
+      null,
+      2
+    )
+  }
+
+  function importConfigJson(raw: string): void {
+    const parsed = JSON.parse(raw)
+    const s = parsed?.settings || parsed
+    if (s.defaultAgent) defaultAgent.value = String(s.defaultAgent)
+    if (typeof s.customAgentCommand === 'string') customAgentCommand.value = s.customAgentCommand
+    if (s.defaultShellByOs && typeof s.defaultShellByOs === 'object') {
+      defaultShellByOs.value = { ...DEFAULT_SHELL_BY_OS, ...s.defaultShellByOs }
+    }
+    if (s.terminalTheme) terminalTheme.value = String(s.terminalTheme)
+    if (s.fontFamily) fontFamily.value = String(s.fontFamily)
+    if (typeof s.terminalFontSize === 'number') terminalFontSize.value = s.terminalFontSize
+    if (s.cursorStyle) cursorStyle.value = s.cursorStyle
+    if (typeof s.cursorBlink === 'boolean') cursorBlink.value = s.cursorBlink
+    if (typeof s.copyOnSelect === 'boolean') copyOnSelect.value = s.copyOnSelect
+    if (typeof s.uiScale === 'number') {
+      uiScale.value = s.uiScale
+      document.documentElement.style.fontSize = `${16 * s.uiScale}px`
+    }
+    if (parsed?.desks && typeof parsed.desks === 'object') {
+      localStorage.setItem('niocm_desks', JSON.stringify(parsed.desks))
+    }
+    saveSettings()
+  }
+
   const activeAgentCommand = computed(() => {
     if (defaultAgent.value === 'custom') {
       return customAgentCommand.value.trim() || 'nio'
@@ -296,6 +428,8 @@ const THEME_ACCENTS: Record<string, string> = {
   return {
     defaultAgent,
     customAgentCommand,
+    defaultShellByOs,
+    shellOptionsByOs: SHELL_OPTIONS_BY_OS,
     activeAgentCommand,
     activeAgentLabel,
     availableAgents: AGENT_OPTIONS,
@@ -318,6 +452,11 @@ const THEME_ACCENTS: Record<string, string> = {
     setUiScale,
     setDefaultAgent,
     setCustomAgentCommand,
+    setDefaultShellForOs,
+    shellCommandForOs,
+    resetSettings,
+    exportConfigJson,
+    importConfigJson,
     isAgentCommand,
     agentLabelForCommand,
     getActiveTerminalPalette,
