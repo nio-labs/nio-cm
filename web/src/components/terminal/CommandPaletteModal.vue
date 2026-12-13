@@ -122,6 +122,47 @@ const allItems = computed<PaletteItem[]>(() => {
     })
   }
 
+  // Keyboard shortcuts reference
+  items.push(
+    {
+      id: 'kb-close',
+      category: 'Shortcut',
+      title: 'Close Active Pane',
+      subtitle: 'Alt + W',
+      run: () => {
+        if (gridStore.focusedPaneId) gridStore.closePane(gridStore.focusedPaneId)
+      },
+    },
+    {
+      id: 'kb-swap',
+      category: 'Shortcut',
+      title: 'Swap Pane Position',
+      subtitle: 'Alt + ↑ / ↓ / ← / →',
+      run: () => {},
+    },
+    {
+      id: 'kb-focus',
+      category: 'Shortcut',
+      title: 'Focus Spatial Neighbor Pane',
+      subtitle: 'Alt + Shift + ↑ / ↓ / ← / →',
+      run: () => {},
+    },
+    {
+      id: 'kb-zoom',
+      category: 'Shortcut',
+      title: 'Maximize / Restore Active Pane',
+      subtitle: 'Alt + Z or Alt + Enter',
+      run: () => {},
+    },
+    {
+      id: 'kb-jump',
+      category: 'Shortcut',
+      title: 'Jump to Pane 1 to 10',
+      subtitle: 'Alt + 1 ... Alt + 0',
+      run: () => {},
+    }
+  )
+
   return items
 })
 
@@ -190,7 +231,7 @@ onMounted(async () => {
           ref="inputEl"
           v-model="search"
           type="text"
-          placeholder="Jump to pane, desk, workspace, or action…"
+          placeholder="Search panes, desks, shortcuts, or actions…"
           class="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
         />
         <kbd class="px-1.5 py-0.5 rounded bg-muted text-[10px] text-muted-foreground">Esc</kbd>

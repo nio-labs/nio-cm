@@ -23,12 +23,11 @@ const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdat
 const isEditingSession = ref(false)
 const sessionNameInput = ref('')
 const sessionInput = ref<HTMLInputElement | null>(null)
-const showShortcutsModal = ref(false)
 const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
 const showStorageModal = ref(false)
 const showCommandPalette = ref(false)
-const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sync'>('agent')
+const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sharing' | 'sync'>('agent')
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
@@ -198,39 +197,6 @@ function saveEdit() {
       </Button>
 
 
-      <!-- Command Palette Button -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showCommandPalette = true"
-        title="Command Palette (Ctrl+K / Cmd+K)"
-        class="h-7 text-[11px] px-2 font-mono text-muted-foreground hover:text-foreground"
-      >
-        <span>⌘K</span>
-      </Button>
-
-      <!-- Shared Desk Memory Button -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showMemoryModal = true"
-        title="Shared Desk Memory (NioDB + Dolphin)"
-        class="h-7 text-xs gap-1 font-normal text-muted-foreground hover:text-foreground"
-      >
-        <span>Memory</span>
-      </Button>
-
-      <!-- Shared Desk Storage Button -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showStorageModal = true"
-        title="Shared Desk Storage (Storage Hub + WebDAV)"
-        class="h-7 text-xs gap-1 font-normal text-muted-foreground hover:text-foreground"
-      >
-        <span>Storage</span>
-      </Button>
-
       <!-- Settings Dialog Button -->
       <Button
         variant="ghost"
@@ -242,12 +208,12 @@ function saveEdit() {
         <HugeiconsIcon :icon="Settings01Icon" class="w-3.5 h-3.5" />
       </Button>
 
-      <!-- Keyboard shortcuts -->
+      <!-- Command Palette & Keyboard Shortcuts -->
       <Button
         variant="ghost"
         size="icon"
-        @click="showShortcutsModal = !showShortcutsModal"
-        title="Keyboard Shortcuts"
+        @click="showCommandPalette = !showCommandPalette"
+        title="Command Palette &amp; Shortcuts (Ctrl+K / Cmd+K)"
         class="h-7 w-7 text-muted-foreground hover:text-foreground"
       >
         <HugeiconsIcon :icon="KeyboardIcon" class="w-3.5 h-3.5" />
@@ -259,12 +225,13 @@ function saveEdit() {
       <template #icon><HugeiconsIcon :icon="Settings01Icon" class="w-4 h-4" /></template>
           <div class="space-y-4">
             <!-- Tabs -->
-            <div class="grid grid-cols-4 gap-1 rounded-lg bg-muted/60 p-1 text-[11px]">
+            <div class="grid grid-cols-5 gap-1 rounded-lg bg-muted/60 p-1 text-[11px]">
               <button
                 v-for="tab in [
                   { id: 'agent', label: 'Agent & Shell' },
                   { id: 'appearance', label: 'Appearance' },
                   { id: 'terminal', label: 'Terminal' },
+                  { id: 'sharing', label: 'Memory & Storage' },
                   { id: 'sync', label: 'Sync' },
                 ]"
                 :key="tab.id"
@@ -458,8 +425,8 @@ function saveEdit() {
               </div>
             </div>
 
-            <!-- Tab 4: Sync (Export / Import & Shared Desk Memory) -->
-            <div v-else class="space-y-4">
+            <!-- Tab 4: Memory & Storage -->
+            <div v-else-if="settingsTab === 'sharing'" class="space-y-4">
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <div>
@@ -476,6 +443,15 @@ function saveEdit() {
                 <Button variant="outline" size="sm" @click="showSettingsModal = false; showMemoryModal = true">Open Desk Memory Recall</Button>
               </div>
 
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
+                <p class="font-medium text-foreground">Shared Desk Storage (Storage Hub &amp; WebDAV)</p>
+                <p class="text-[11px] text-muted-foreground">Designate a Desk with large disk capacity as the Storage Hub, browse/upload files, or copy its WebDAV mount URL.</p>
+                <Button variant="outline" size="sm" @click="showSettingsModal = false; showStorageModal = true">Open Shared Desk Storage</Button>
+              </div>
+            </div>
+
+            <!-- Tab 5: Sync (Export / Import) -->
+            <div v-else class="space-y-4">
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
                 <p class="font-medium text-foreground">Export Settings &amp; Desks</p>
                 <p class="text-[11px] text-muted-foreground">Copy or download your agent, shell, theme, and Multi-Desk configuration to move to another machine.</p>
@@ -519,44 +495,6 @@ function saveEdit() {
       @openStorage="showStorageModal = true"
       @openSettings="showSettingsModal = true"
     />
-
-    <AppModal v-if="showShortcutsModal" title="Keyboard shortcuts" description="Move between panes and manage your workspace." @close="showShortcutsModal = false">
-      <template #icon><HugeiconsIcon :icon="KeyboardIcon" class="w-4 h-4" /></template>
-          <div class="space-y-4">
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Swap Pane Position</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + ↑ / ↓ / ← / →</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Focus Spatial Neighbor</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + Shift + ↑ / ↓ / ← / →</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Maximize / Restore Pane</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + Z or Alt + Enter</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Spawn New Nio Agent</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + N</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Spawn New Shell</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + Shift + N</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Close Active Pane</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + W</kbd>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <span class="text-foreground">Jump to Pane 1 to 10</span>
-              <kbd class="w-fit shrink-0 whitespace-nowrap px-2 py-1 bg-muted/60 rounded-md text-[10px] text-muted-foreground">Alt + 1 ... Alt + 0</kbd>
-            </div>
-          </div>
-
-      <template #footer>
-        <Button variant="default" size="sm" @click="showShortcutsModal = false">Got it</Button>
-      </template>
-    </AppModal>
   </header>
 </template>
 
