@@ -8,7 +8,7 @@ import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { MAX_WORKSPACES } from '../../stores/sessionStore'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon } from '@hugeicons/core-free-icons'
+import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon, LaptopAddIcon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
@@ -268,9 +268,10 @@ function saveEdit() {
       description="Connect a machine via Tailscale, Cloudflared, Railway, or LAN."
       @close="showAddDeskModal = false"
     >
+      <template #icon><HugeiconsIcon :icon="LaptopAddIcon" class="w-4 h-4" /></template>
       <div class="space-y-4">
         <div class="space-y-1.5">
-          <label class="block font-medium text-foreground">Quick pair (paste `niocm --pair` JSON)</label>
+          <label class="block font-medium text-foreground">Quick pair (paste niocm --pair JSON)</label>
           <div class="flex items-center gap-2">
             <input
               v-model="pairInput"
