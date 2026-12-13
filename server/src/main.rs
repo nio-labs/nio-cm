@@ -265,6 +265,7 @@ async fn ws_handler(
 }
 
 async fn mcp_auth_handler(
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<desk::TokenQuery>,
     body: Json<serde_json::Value>,
@@ -272,7 +273,9 @@ async fn mcp_auth_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    handoff::mcp_handler(body).await.into_response()
+    handoff::mcp_handler(state.pty_manager, body)
+        .await
+        .into_response()
 }
 
 async fn handoff_auth_handler(

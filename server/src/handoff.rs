@@ -1,3 +1,4 @@
+use crate::pty::PtyManager;
 use axum::{extract::Path, response::Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -5,7 +6,7 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
-    sync::{LazyLock, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -155,7 +156,31 @@ pub async fn get_handoff_http(Path(data_id): Path<String>) -> Json<Value> {
     }
 }
 
-pub async fn mcp_handler(Json(req): Json<Value>) -> Json<Value> {
+fn mcp_text_ok(id: Value, value: &impl Serialize) -> Json<Value> {
+    Json(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "content": [{
+                "type": "text",
+                "text": serde_json::to_string_pretty(value).unwrap_or_default()
+            }]
+        }
+    }))
+}
+
+fn mcp_err(id: Value, code: i32, message: impl Into<String>) -> Json<Value> {
+    Json(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message.into() }
+    }))
+}
+
+pub async fn mcp_handler(
+    pty_manager: Arc<tokio::sync::Mutex<PtyManager>>,
+    Json(req): Json<Value>,
+) -> Json<Value> {
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
 
@@ -209,6 +234,57 @@ pub async fn mcp_handler(Json(req): Json<Value>) -> Json<Value> {
                                 "limit": { "type": "integer" }
                             }
                         }
+                    },
+                    {
+                        "name": "desk_info",
+                        "description": "Return this NioCM desk's identity, OS, arch, hostname, port, and capabilities.",
+                        "inputSchema": { "type": "object", "properties": {} }
+                    },
+                    {
+                        "name": "pane_list",
+                        "description": "List active terminal and AI agent PTY panes running on this desk.",
+                        "inputSchema": { "type": "object", "properties": {} }
+                    },
+                    {
+                        "name": "pane_spawn",
+                        "description": "Spawn a new PTY pane on this desk (shell or AI agent CLI) and optionally run an initial command.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "session_id": { "type": "string" },
+                                "shell": { "type": "string" },
+                                "args": { "type": "array", "items": { "type": "string" } },
+                                "cwd": { "type": "string" },
+                                "command": { "type": "string" },
+                                "cols": { "type": "integer" },
+                                "rows": { "type": "integer" }
+                            }
+                        }
+                    },
+                    {
+                        "name": "pane_send",
+                        "description": "Send input text or a command to an existing PTY pane by session_id.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "session_id": { "type": "string" },
+                                "data": { "type": "string" },
+                                "submit": { "type": "boolean" }
+                            },
+                            "required": ["session_id", "data"]
+                        }
+                    },
+                    {
+                        "name": "pane_read",
+                        "description": "Read recent output lines from an existing PTY pane by session_id.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "session_id": { "type": "string" },
+                                "lines": { "type": "integer" }
+                            },
+                            "required": ["session_id"]
+                        }
                     }
                 ]
             }
@@ -221,21 +297,8 @@ pub async fn mcp_handler(Json(req): Json<Value>) -> Json<Value> {
                 "get_handoff" => {
                     let data_id = args.get("data_id").and_then(Value::as_str).unwrap_or("");
                     match get_handoff(data_id) {
-                        Some(rec) => Json(json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "result": {
-                                "content": [{
-                                    "type": "text",
-                                    "text": serde_json::to_string_pretty(&rec).unwrap_or_default()
-                                }]
-                            }
-                        })),
-                        None => Json(json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "error": { "code": -32004, "message": format!("Handoff '{data_id}' not found") }
-                        })),
+                        Some(rec) => mcp_text_ok(id, &rec),
+                        None => mcp_err(id, -32004, format!("Handoff '{data_id}' not found")),
                     }
                 }
                 "save_handoff" => {
@@ -260,42 +323,103 @@ pub async fn mcp_handler(Json(req): Json<Value>) -> Json<Value> {
                             .unwrap_or("")
                             .to_string(),
                     );
-                    Json(json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "content": [{
-                                "type": "text",
-                                "text": serde_json::to_string_pretty(&rec).unwrap_or_default()
-                            }]
-                        }
-                    }))
+                    mcp_text_ok(id, &rec)
                 }
                 "list_handoffs" => {
                     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize;
                     let list = list_handoffs(limit.min(50));
-                    Json(json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "content": [{
-                                "type": "text",
-                                "text": serde_json::to_string_pretty(&list).unwrap_or_default()
-                            }]
-                        }
-                    }))
+                    mcp_text_ok(id, &list)
                 }
-                _ => Json(json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": { "code": -32601, "message": format!("Unknown MCP tool '{tool_name}'") }
-                })),
+                "desk_info" => {
+                    let info = crate::desk::desk_info_json(crate::desk::server_port());
+                    mcp_text_ok(id, &info)
+                }
+                "pane_list" => {
+                    let mgr = pty_manager.lock().await;
+                    let sessions = mgr.list_sessions();
+                    mcp_text_ok(id, &sessions)
+                }
+                "pane_spawn" => {
+                    let ms = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0);
+                    let session_id = args
+                        .get("session_id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("mcp-{ms}"));
+                    let shell = args
+                        .get("shell")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let spawn_args = args.get("args").and_then(Value::as_array).map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    });
+                    let cwd = args.get("cwd").and_then(Value::as_str).map(str::to_string);
+                    let cols = args.get("cols").and_then(Value::as_u64).unwrap_or(120) as u32;
+                    let rows = args.get("rows").and_then(Value::as_u64).unwrap_or(36) as u32;
+                    let command = args
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+
+                    let mut mgr = pty_manager.lock().await;
+                    match mgr.spawn(session_id.clone(), shell, spawn_args, cwd, cols, rows) {
+                        Ok(session) => {
+                            if let Some(cmd) = command.filter(|c| !c.is_empty()) {
+                                let payload = if cmd.ends_with('\r') || cmd.ends_with('\n') {
+                                    cmd
+                                } else {
+                                    format!("{cmd}\r")
+                                };
+                                let _ = mgr.write(&session_id, &payload);
+                            }
+                            mcp_text_ok(id, &session)
+                        }
+                        Err(e) => mcp_err(id, -32000, e),
+                    }
+                }
+                "pane_send" => {
+                    let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
+                    let data = args.get("data").and_then(Value::as_str).unwrap_or("");
+                    let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
+                    let payload = if submit && !data.ends_with('\r') && !data.ends_with('\n') {
+                        format!("{data}\r")
+                    } else {
+                        data.to_string()
+                    };
+
+                    let mut mgr = pty_manager.lock().await;
+                    match mgr.write(session_id, &payload) {
+                        Ok(()) => mcp_text_ok(id, &json!({ "ok": true, "session_id": session_id })),
+                        Err(e) => mcp_err(id, -32004, e),
+                    }
+                }
+                "pane_read" => {
+                    let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
+                    let lines = args
+                        .get("lines")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(80)
+                        .min(400) as usize;
+
+                    let mgr = pty_manager.lock().await;
+                    match mgr.read_tail(session_id, lines) {
+                        Ok(output) => mcp_text_ok(
+                            id,
+                            &json!({ "session_id": session_id, "lines": lines, "output": output }),
+                        ),
+                        Err(e) => mcp_err(id, -32004, e),
+                    }
+                }
+                _ => mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'")),
             }
         }
-        _ => Json(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": -32601, "message": format!("Unsupported MCP method '{method}'") }
-        })),
+        _ => mcp_err(id, -32601, format!("Unsupported MCP method '{method}'")),
     }
 }

@@ -88,11 +88,23 @@ impl SessionState {
     }
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PtySessionInfo {
+    pub session_id: String,
+    pub pid: u32,
+    pub shell: String,
+    pub cwd: String,
+    pub exited: bool,
+    pub exit_code: Option<i32>,
+}
+
 struct Session {
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     pid: u32,
+    shell: String,
+    cwd: String,
     #[allow(dead_code)]
     feed: mpsc::Sender<Out>,
     ctrl: mpsc::UnboundedSender<Ctrl>,
@@ -229,6 +241,7 @@ impl PtyManager {
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "NioCM");
         cmd.env("NIOCM_MCP_URL", crate::handoff::mcp_url());
+        cmd.env("NIOCM_SESSION_ID", &session_id);
         let is_real_shell = ["bash", "zsh", "sh", "fish"]
             .iter()
             .any(|s| shell_path.ends_with(s));
@@ -360,6 +373,8 @@ impl PtyManager {
                 master: pair.master,
                 child,
                 pid,
+                shell: shell_path,
+                cwd: cwd.unwrap_or_else(|| "~".to_string()),
                 feed: feed_tx,
                 ctrl: ctrl_tx,
                 state,
@@ -431,6 +446,46 @@ impl PtyManager {
             end,
             truncated,
         })
+    }
+
+    pub fn list_sessions(&self) -> Vec<PtySessionInfo> {
+        let mut items: Vec<PtySessionInfo> = self
+            .sessions
+            .iter()
+            .map(|(id, s)| {
+                let (exited, exit_code) = s
+                    .state
+                    .lock()
+                    .map(|st| (st.exited, st.exit_code))
+                    .unwrap_or((false, None));
+                PtySessionInfo {
+                    session_id: id.clone(),
+                    pid: s.pid,
+                    shell: s.shell.clone(),
+                    cwd: s.cwd.clone(),
+                    exited,
+                    exit_code,
+                }
+            })
+            .collect();
+        items.sort_by(|a, b| a.session_id.cmp(&b.session_id));
+        items
+    }
+
+    pub fn read_tail(&self, session_id: &str, lines: usize) -> Result<String, String> {
+        let session = self
+            .sessions
+            .get(session_id)
+            .ok_or_else(|| format!("Session {} not found", session_id))?;
+        let (_, bytes) = {
+            let st = session.state.lock().unwrap();
+            st.replay_from(0)
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let max_lines = lines.clamp(1, 500);
+        let all: Vec<&str> = text.lines().collect();
+        let start = all.len().saturating_sub(max_lines);
+        Ok(all[start..].join("\n"))
     }
 
     pub fn kill(&mut self, session_id: &str) -> Result<(), String> {
