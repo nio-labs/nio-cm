@@ -21,6 +21,7 @@ jobs:
         run: |
           cd web
           pnpm install --frozen-lockfile || pnpm install
+          pnpm test
           pnpm build
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -64,6 +65,7 @@ jobs:
         run: |
           cd web
           pnpm install --frozen-lockfile || pnpm install
+          pnpm test
           pnpm build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
