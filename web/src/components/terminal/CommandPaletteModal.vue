@@ -4,6 +4,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useProfileStore } from '../../stores/profileStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import type { Desk } from '../../types'
 
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   (e: 'openQueue'): void
   (e: 'openTunnels'): void
   (e: 'openHandoff'): void
+  (e: 'openProfiles'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -32,6 +34,7 @@ const gridStore = useGridStore()
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
+const profileStore = useProfileStore()
 const ws = useWebSocket()
 
 const search = ref('')
@@ -181,6 +184,22 @@ const allItems = computed<PaletteItem[]>(() => {
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
     },
+    {
+      id: 'act-profiles',
+      category: 'Action',
+      title: 'Saved Desk Workspaces & Layout Profiles',
+      subtitle: 'Save current pane layout or launch a saved multi-pane profile',
+      run: () => emit('openProfiles'),
+    },
+    ...profileStore.allProfiles.map((prof) => ({
+      id: `profile-${prof.id}`,
+      category: 'Layout Profile',
+      title: `Launch Layout: ${prof.name}`,
+      subtitle: prof.description || `${prof.panes.length} panes`,
+      run: () => {
+        void profileStore.applyProfile(prof.id, 'replace')
+      },
+    })),
     {
       id: 'act-handoff',
       category: 'Action',

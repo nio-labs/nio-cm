@@ -318,6 +318,42 @@ export const useGridStore = defineStore('grid', () => {
     }
   }
 
+  function replaceActiveLayout(
+    templates: Array<{
+      title: string
+      shell: string
+      args?: string[]
+      cwd: string
+      deskId?: string
+    }>,
+    splitRatio?: { columns: number[]; rows: number[] }
+  ): TerminalPane[] {
+    const now = Date.now()
+    const created: TerminalPane[] = templates.slice(0, MAX_PANES).map((tpl, idx) => ({
+      id: `pane-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      sequenceId: idx + 1,
+      sessionId: `pty-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      title: tpl.title || tpl.shell,
+      shell: tpl.shell,
+      args: tpl.args ? [...tpl.args] : undefined,
+      cwd: tpl.cwd || '~',
+      deskId: tpl.deskId || 'local',
+      status: 'running',
+      createdAt: now,
+      isFocused: idx === 0,
+    }))
+    activePanes.value = created
+    if (splitRatio) {
+      splitRatios.value[sessionStore.activeSessionId] = {
+        columns: [...splitRatio.columns],
+        rows: [...splitRatio.rows],
+      }
+    }
+    zoomedPaneId.value = null
+    focusedPaneId.value = created[0]?.id ?? null
+    return created
+  }
+
   return {
     activePanes,
     activeSplitRatio,
@@ -338,5 +374,6 @@ export const useGridStore = defineStore('grid', () => {
     swapPanes,
     navigateSpatial,
     swapSpatial,
+    replaceActiveLayout,
   }
 })

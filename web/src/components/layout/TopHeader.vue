@@ -19,6 +19,7 @@ const DeskClipboardModal = defineAsyncComponent(() => import('../terminal/DeskCl
 const TaskQueueModal = defineAsyncComponent(() => import('../terminal/TaskQueueModal.vue'))
 const TunnelManagerModal = defineAsyncComponent(() => import('../terminal/TunnelManagerModal.vue'))
 const HandoffModal = defineAsyncComponent(() => import('../terminal/HandoffModal.vue'))
+const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/LayoutProfilesModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -41,6 +42,7 @@ const showClipboardModal = ref(false)
 const showQueueModal = ref(false)
 const showTunnelModal = ref(false)
 const showHandoffModal = ref(false)
+const showProfilesModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -316,6 +318,17 @@ function saveEdit() {
         >
           {{ queueStore.queuedCount }}
         </span>
+      </Button>
+
+      <!-- Saved Layout Profiles -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showProfilesModal = !showProfilesModal"
+        title="Saved Desk Workspaces &amp; Layout Profiles"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Layouts</span>
       </Button>
 
       <!-- Tunnel Manager -->
@@ -720,6 +733,8 @@ function saveEdit() {
       @close="showHandoffModal = false; handoffDraft = null"
     />
 
+    <LayoutProfilesModal v-if="showProfilesModal" @close="showProfilesModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -735,6 +750,7 @@ function saveEdit() {
       @openQueue="showQueueModal = true"
       @openTunnels="showTunnelModal = true"
       @openHandoff="handoffDraft = null; showHandoffModal = true"
+      @openProfiles="showProfilesModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />
