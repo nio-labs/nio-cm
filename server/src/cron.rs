@@ -90,6 +90,68 @@ fn save_jobs(jobs: &[CronJob]) {
     }
 }
 
+pub async fn run_oneshot_command(
+    command: &str,
+    cwd: &str,
+    timeout_secs: u64,
+) -> Result<(bool, i32, String, u128), String> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Err("Command cannot be empty".to_string());
+    }
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", trimmed]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", trimmed]);
+        c
+    };
+    let expanded_cwd = if cwd.trim().starts_with('~') {
+        std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .map(|h| cwd.trim().replacen('~', &h, 1))
+            .unwrap_or_else(|_| cwd.trim().to_string())
+    } else {
+        cwd.trim().to_string()
+    };
+    if !expanded_cwd.is_empty() && PathBuf::from(&expanded_cwd).is_dir() {
+        cmd.current_dir(&expanded_cwd);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let started = now_ms();
+    let clamped_timeout = timeout_secs.clamp(5, 600);
+    let (ok, exit_code, raw_out) =
+        match tokio::time::timeout(Duration::from_secs(clamped_timeout), cmd.output()).await {
+            Ok(Ok(out)) => {
+                let combined = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                (
+                    out.status.success(),
+                    out.status.code().unwrap_or(-1),
+                    combined,
+                )
+            }
+            Ok(Err(e)) => (false, -1, format!("Spawn error: {e}")),
+            Err(_) => (
+                false,
+                -1,
+                format!("Command timed out after {clamped_timeout}s"),
+            ),
+        };
+    let duration_ms = now_ms().saturating_sub(started);
+    let masked = vault::mask_secrets(raw_out.trim());
+    let truncated: String = masked.chars().take(4000).collect();
+    Ok((ok, exit_code, truncated, duration_ms))
+}
+
 pub fn should_notify_cron(job: &CronJob, status: &str) -> bool {
     if status == "ok" {
         job.notify_on_success
@@ -406,5 +468,23 @@ mod tests {
 
         job.notify_on_success = true;
         assert!(should_notify_cron(&job, "ok"));
+    }
+
+    #[tokio::test]
+    async fn run_oneshot_command_captures_output_and_exit_code() {
+        let tmp = std::env::temp_dir().to_string_lossy().to_string();
+        let (ok, code, out, _) = run_oneshot_command("echo pipeline_ok", &tmp, 10)
+            .await
+            .expect("oneshot ok");
+        assert!(ok);
+        assert_eq!(code, 0);
+        assert_eq!(out, "pipeline_ok");
+
+        let err_cmd = if cfg!(windows) { "exit /b 2" } else { "exit 2" };
+        let (ok2, code2, _, _) = run_oneshot_command(err_cmd, &tmp, 10)
+            .await
+            .expect("oneshot err");
+        assert!(!ok2);
+        assert_eq!(code2, 2);
     }
 }

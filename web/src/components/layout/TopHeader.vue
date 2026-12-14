@@ -8,6 +8,7 @@ import { useDeskStore } from '../../stores/deskStore'
 import { useQueueStore } from '../../stores/queueStore'
 import { useTunnelStore } from '../../stores/tunnelStore'
 import { useAlertStore } from '../../stores/alertStore'
+import { usePipelineStore } from '../../stores/pipelineStore'
 import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
@@ -22,6 +23,7 @@ const TunnelManagerModal = defineAsyncComponent(() => import('../terminal/Tunnel
 const HandoffModal = defineAsyncComponent(() => import('../terminal/HandoffModal.vue'))
 const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/LayoutProfilesModal.vue'))
 const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRulesModal.vue'))
+const PipelineRunnerModal = defineAsyncComponent(() => import('../terminal/PipelineRunnerModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -33,6 +35,7 @@ const deskStore = useDeskStore()
 const queueStore = useQueueStore()
 const tunnelStore = useTunnelStore()
 const alertStore = useAlertStore()
+const pipelineStore = usePipelineStore()
 const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdate } = usePwa()
 
 const isEditingSession = ref(false)
@@ -47,6 +50,7 @@ const showTunnelModal = ref(false)
 const showHandoffModal = ref(false)
 const showProfilesModal = ref(false)
 const showAlertsModal = ref(false)
+const showPipelinesModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -322,6 +326,21 @@ function saveEdit() {
         >
           {{ queueStore.queuedCount }}
         </span>
+      </Button>
+
+      <!-- Agentic Pipeline Runner -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showPipelinesModal = !showPipelinesModal"
+        title="Agentic Pipeline Runner"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span
+          v-if="pipelineStore.isRunning"
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+        />
+        <span class="hidden sm:inline">Pipelines</span>
       </Button>
 
       <!-- Agent Alert Rules -->
@@ -756,6 +775,8 @@ function saveEdit() {
 
     <AlertRulesModal v-if="showAlertsModal" @close="showAlertsModal = false" />
 
+    <PipelineRunnerModal v-if="showPipelinesModal" @close="showPipelinesModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -773,6 +794,7 @@ function saveEdit() {
       @openHandoff="handoffDraft = null; showHandoffModal = true"
       @openProfiles="showProfilesModal = true"
       @openAlerts="showAlertsModal = true"
+      @openPipelines="showPipelinesModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />

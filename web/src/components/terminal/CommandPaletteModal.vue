@@ -5,6 +5,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProfileStore } from '../../stores/profileStore'
+import { usePipelineStore } from '../../stores/pipelineStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import type { Desk } from '../../types'
 
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   (e: 'openHandoff'): void
   (e: 'openProfiles'): void
   (e: 'openAlerts'): void
+  (e: 'openPipelines'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -36,6 +38,7 @@ const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
 const profileStore = useProfileStore()
+const pipelineStore = usePipelineStore()
 const ws = useWebSocket()
 
 const search = ref('')
@@ -185,6 +188,22 @@ const allItems = computed<PaletteItem[]>(() => {
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
     },
+    {
+      id: 'act-pipelines',
+      category: 'Action',
+      title: 'Open Agentic Pipeline Runner',
+      subtitle: 'Chain commands and AI agent prompts across Desks',
+      run: () => emit('openPipelines'),
+    },
+    ...pipelineStore.allPipelines.map((pipe) => ({
+      id: `pipe-${pipe.id}`,
+      category: 'Pipeline',
+      title: `Run Pipeline: ${pipe.name}`,
+      subtitle: pipe.description || `${pipe.steps.length} steps`,
+      run: () => {
+        void pipelineStore.runPipeline(pipe.id)
+      },
+    })),
     {
       id: 'act-alerts',
       category: 'Action',

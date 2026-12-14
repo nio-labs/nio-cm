@@ -363,6 +363,19 @@ async fn handle_command(
             crate::alerts::send_webhook(url, format, event, title, message, pane, desk).await?;
             Ok(json!({ "status": "sent" }))
         }
+        "run_pipeline_command" => {
+            let command = args["command"].as_str().ok_or("Missing command")?;
+            let cwd = args["cwd"].as_str().unwrap_or("~");
+            let timeout_secs = args["timeoutSecs"].as_u64().unwrap_or(120);
+            let (ok, exit_code, output, duration_ms) =
+                crate::cron::run_oneshot_command(command, cwd, timeout_secs).await?;
+            Ok(json!({
+                "ok": ok,
+                "exit_code": exit_code,
+                "output": output,
+                "duration_ms": duration_ms,
+            }))
+        }
         "list_dirs" => {
             let raw_path = args["path"].as_str().unwrap_or("~");
             let path = expand_tilde(raw_path);
