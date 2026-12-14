@@ -19,6 +19,7 @@ import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue'))
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
+import PanePreviewDrawer, { type PreviewTarget } from './PanePreviewDrawer.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, ClipboardCopyIcon, ClipboardPasteIcon, CodeIcon } from '@hugeicons/core-free-icons'
 
@@ -59,8 +60,64 @@ const quickReplies = computed(() =>
 const detectedSecret = ref<DetectedSecret | null>(null)
 const vaultSaveStatus = ref('')
 const detectedPorts = ref<number[]>([])
+const previewTarget = ref<PreviewTarget | null>(null)
 const tunnelStore = useTunnelStore()
 const alertStore = useAlertStore()
+
+async function resolveTunnelLocalPort(port: number): Promise<number> {
+  if (activeDeskId.value === 'local') return port
+  const desk = deskStore.getDesk(activeDeskId.value)
+  const existing = tunnelStore.findForward(desk.id, port)
+  if (existing) return existing.local_port
+  try {
+    const created = await tunnelStore.startForward({
+      deskId: desk.id,
+      remoteUrl: desk.url,
+      token: desk.token,
+      remotePort: port,
+      localPort: port,
+    })
+    return created?.local_port || port
+  } catch {
+    return port
+  }
+}
+
+async function openInlinePortPreview(port: number) {
+  const localPort = await resolveTunnelLocalPort(port)
+  previewTarget.value = {
+    kind: 'web',
+    title: `localhost:${localPort}`,
+    url: `http://127.0.0.1:${localPort}`,
+  }
+  await nextTick()
+  fitTerminalAndNotifyPty()
+}
+
+function openFileOrEditor(filePath: string, line?: number) {
+  const lower = filePath.toLowerCase()
+  if (/\.(png|jpe?g|webp|gif|svg)$/.test(lower)) {
+    previewTarget.value = {
+      kind: 'image',
+      title: filePath.split(/[/\\]/).pop() || filePath,
+      filePath,
+    }
+    nextTick(fitTerminalAndNotifyPty)
+    return
+  }
+  if (/\.md$/.test(lower)) {
+    previewTarget.value = {
+      kind: 'markdown',
+      title: filePath.split(/[/\\]/).pop() || filePath,
+      filePath,
+    }
+    nextTick(fitTerminalAndNotifyPty)
+    return
+  }
+  editorInitialFile.value = filePath
+  editorInitialLine.value = line
+  showCodeEditorModal.value = true
+}
 
 async function openOrTunnelPort(port: number) {
   if (activeDeskId.value === 'local') {
@@ -754,9 +811,7 @@ onMounted(async () => {
           },
           text: h.raw,
           activate: () => {
-            editorInitialFile.value = h.path
-            editorInitialLine.value = h.line
-            showCodeEditorModal.value = true
+            openFileOrEditor(h.path, h.line)
           },
         }))
       )
@@ -1352,6 +1407,14 @@ async function pasteLatestFromDeskClipboard() {
               <HugeiconsIcon :icon="ClipboardPasteIcon" class="h-3.5 w-3.5 text-muted-foreground" />
               Paste Desk Clipboard
             </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showPaneMenu = false; previewTarget = previewTarget ? null : { kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : 'http://127.0.0.1:5173' }; nextTick(fitTerminalAndNotifyPty)"
+            >
+              <HugeiconsIcon :icon="Maximize01Icon" class="h-3.5 w-3.5 text-primary" />
+              {{ previewTarget ? 'Close Preview Drawer' : 'Open Preview Drawer' }}
+            </button>
           </div>
         </div>
 
@@ -1368,13 +1431,15 @@ async function pasteLatestFromDeskClipboard() {
       </div>
     </div>
 
-    <!-- Terminal Container -->
-    <div
-      class="flex-1 w-full h-full min-h-0 relative"
-      @dragover.prevent="isDragOver = true"
-      @dragleave.self="isDragOver = false"
-      @drop.prevent="handleFileDrop"
-    >
+    <!-- Terminal + Inline Preview Split -->
+    <div class="flex-1 flex min-h-0 w-full overflow-hidden">
+      <!-- Terminal Container -->
+      <div
+        class="flex-1 w-full h-full min-h-0 min-w-0 relative"
+        @dragover.prevent="isDragOver = true"
+        @dragleave.self="isDragOver = false"
+        @drop.prevent="handleFileDrop"
+      >
       <PaneBlocksView
         v-if="showBlocksView"
         :blocks="commandBlocks"
@@ -1504,6 +1569,14 @@ async function pasteLatestFromDeskClipboard() {
       </button>
     </div>
 
+      <PanePreviewDrawer
+        v-if="previewTarget"
+        :target="previewTarget"
+        :deskId="activeDeskId"
+        @close="previewTarget = null; nextTick(fitTerminalAndNotifyPty)"
+      />
+    </div>
+
     <!-- Pane Footer -->
     <div v-if="!isFooterCollapsed" class="h-6 shrink-0 border-t border-border bg-muted/60 px-2 flex items-center justify-between gap-2 text-[10px]">
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1563,18 +1636,29 @@ async function pasteLatestFromDeskClipboard() {
           </div>
         </div>
 
-        <button
+        <span
           v-for="p in detectedPorts"
           :key="`port-${p}`"
-          type="button"
-          @click.stop="openOrTunnelPort(p)"
-          :title="activeDeskId === 'local' ? `Open http://127.0.0.1:${p}` : tunnelStore.findForward(activeDeskId, p) ? `Open forwarded :${tunnelStore.findForward(activeDeskId, p)?.local_port} -> :${p}` : `1-click tunnel :${p} from ${deskStore.deskLabel(activeDeskId)}`"
-          class="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[9px] font-mono leading-none transition-colors"
-          :class="tunnelStore.findForward(activeDeskId, p) ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'"
+          class="inline-flex h-4 shrink-0 items-center rounded-full border overflow-hidden text-[9px] font-mono leading-none"
+          :class="tunnelStore.findForward(activeDeskId, p) ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : 'border-primary/40 bg-primary/10 text-primary'"
         >
-          <span>:{{ p }}</span>
-          <span>↗</span>
-        </button>
+          <button
+            type="button"
+            @click.stop="openOrTunnelPort(p)"
+            :title="activeDeskId === 'local' ? `Open http://127.0.0.1:${p}` : tunnelStore.findForward(activeDeskId, p) ? `Open forwarded :${tunnelStore.findForward(activeDeskId, p)?.local_port} -> :${p}` : `1-click tunnel :${p} from ${deskStore.deskLabel(activeDeskId)}`"
+            class="px-1.5 h-full hover:bg-primary/20 transition-colors"
+          >
+            :{{ p }} ↗
+          </button>
+          <button
+            type="button"
+            @click.stop="openInlinePortPreview(p)"
+            :title="`Preview :${p} inline beside terminal`"
+            class="px-1 h-full border-l border-current/25 hover:bg-primary/20 transition-colors"
+          >
+            👁
+          </button>
+        </span>
 
         <button
           type="button"
