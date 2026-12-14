@@ -158,6 +158,71 @@ fn process_cwd(pid: u32) -> Option<String> {
     }
 }
 
+fn spawn_pty_subscriber(
+    sid_clone: String,
+    cwd_pid: u32,
+    mut sub_rx: mpsc::Receiver<SubMsg>,
+    tx_clone: mpsc::Sender<String>,
+) {
+    tokio::spawn(async move {
+        let mut cwd_poll = tokio::time::interval(std::time::Duration::from_millis(350));
+        cwd_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last_cwd = process_cwd(cwd_pid);
+        loop {
+            tokio::select! {
+                _ = cwd_poll.tick() => {
+                    if let Some(cwd) = process_cwd(cwd_pid) {
+                        if last_cwd.as_deref() != Some(cwd.as_str()) {
+                            last_cwd = Some(cwd.clone());
+                            let ev = WsEvent {
+                                event: "pty_cwd".to_string(),
+                                payload: json!({"sessionId": sid_clone, "cwd": cwd}),
+                            };
+                            if let Ok(json_str) = serde_json::to_string(&ev) {
+                                if tx_clone.send(json_str).await.is_err() { break; }
+                            }
+                        }
+                    }
+                }
+                msg = sub_rx.recv() => {
+                    let Some(msg) = msg else { break; };
+                    match msg {
+                        SubMsg::Out { from, data } => {
+                            let text = String::from_utf8_lossy(&data).to_string();
+                            let ev = WsEvent {
+                                event: "pty_output".to_string(),
+                                payload: json!({
+                                    "sessionId": sid_clone,
+                                    "from": from,
+                                    "data": text
+                                }),
+                            };
+                            if let Ok(json_str) = serde_json::to_string(&ev) {
+                                if tx_clone.send(json_str).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        SubMsg::Exit { code } => {
+                            let ev = WsEvent {
+                                event: "pty_exit".to_string(),
+                                payload: json!({
+                                    "sessionId": sid_clone,
+                                    "code": code
+                                }),
+                            };
+                            if let Ok(json_str) = serde_json::to_string(&ev) {
+                                let _ = tx_clone.send(json_str).await;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 async fn handle_command(
     cmd: &str,
     args: Option<Value>,
@@ -183,7 +248,7 @@ async fn handle_command(
             let cols = args["cols"].as_u64().unwrap_or(80) as u32;
             let rows = args["rows"].as_u64().unwrap_or(24) as u32;
 
-            let (sub_tx, mut sub_rx) = mpsc::channel::<SubMsg>(128);
+            let (sub_tx, sub_rx) = mpsc::channel::<SubMsg>(128);
 
             let res = {
                 let mut mgr = pty_manager.lock().await;
@@ -197,72 +262,31 @@ async fn handle_command(
             }
 
             client_sessions.lock().await.push(session_id.clone());
-
-            // Forward PTY output as events to client
-            let sid_clone = session_id.clone();
-            let cwd_pid = res.pid;
-            let tx_clone = client_tx.clone();
-            tokio::spawn(async move {
-                let mut cwd_poll = tokio::time::interval(std::time::Duration::from_millis(350));
-                cwd_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                let mut last_cwd = process_cwd(cwd_pid);
-                loop {
-                    tokio::select! {
-                        _ = cwd_poll.tick() => {
-                            if let Some(cwd) = process_cwd(cwd_pid) {
-                                if last_cwd.as_deref() != Some(cwd.as_str()) {
-                                    last_cwd = Some(cwd.clone());
-                                    let ev = WsEvent {
-                                        event: "pty_cwd".to_string(),
-                                        payload: json!({"sessionId": sid_clone, "cwd": cwd}),
-                                    };
-                                    if let Ok(json_str) = serde_json::to_string(&ev) {
-                                        if tx_clone.send(json_str).await.is_err() { break; }
-                                    }
-                                }
-                            }
-                        }
-                        msg = sub_rx.recv() => {
-                            let Some(msg) = msg else { break; };
-                            match msg {
-                                SubMsg::Out { from, data } => {
-                                    let text = String::from_utf8_lossy(&data).to_string();
-                                    let ev = WsEvent {
-                                        event: "pty_output".to_string(),
-                                        payload: json!({
-                                            "sessionId": sid_clone,
-                                            "from": from,
-                                            "data": text
-                                        }),
-                                    };
-                                    if let Ok(json_str) = serde_json::to_string(&ev) {
-                                        if tx_clone.send(json_str).await.is_err() {
-                                            break;
-                                        }
-                                    }
-                                }
-                                SubMsg::Exit { code } => {
-                                    let ev = WsEvent {
-                                        event: "pty_exit".to_string(),
-                                        payload: json!({
-                                            "sessionId": sid_clone,
-                                            "code": code
-                                        }),
-                                    };
-                                    if let Ok(json_str) = serde_json::to_string(&ev) {
-                                        let _ = tx_clone.send(json_str).await;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            });
+            spawn_pty_subscriber(session_id, res.pid, sub_rx, client_tx);
 
             Ok(json!({
                 "sessionId": res.id,
                 "pid": res.pid
+            }))
+        }
+        "pty_attach" => {
+            let session_id = args["sessionId"]
+                .as_str()
+                .or_else(|| args["session_id"].as_str())
+                .ok_or("Missing sessionId")?
+                .to_string();
+            let from = args["from"].as_u64().unwrap_or(0);
+            let (sub_tx, sub_rx) = mpsc::channel::<SubMsg>(256);
+            let attach_info = {
+                let mgr = pty_manager.lock().await;
+                mgr.attach(&session_id, sub_tx, from)?
+            };
+            spawn_pty_subscriber(session_id.clone(), attach_info.pid, sub_rx, client_tx);
+            Ok(json!({
+                "sessionId": session_id,
+                "pid": attach_info.pid,
+                "from": attach_info.from,
+                "end": attach_info.end,
             }))
         }
         "pty_write" => {
