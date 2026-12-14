@@ -23,6 +23,7 @@ const emit = defineEmits<{
   (e: 'openClipboard'): void
   (e: 'openQueue'): void
   (e: 'openTunnels'): void
+  (e: 'openHandoff'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -179,6 +180,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Cross-Desk Clipboard',
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
+    },
+    {
+      id: 'act-handoff',
+      category: 'Action',
+      title: 'Open Agent Session Handoff',
+      subtitle: 'Transfer context between open panes, Queue, or a new agent pane',
+      run: () => emit('openHandoff'),
     },
     {
       id: 'act-tunnels',

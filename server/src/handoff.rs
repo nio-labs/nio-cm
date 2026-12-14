@@ -886,4 +886,25 @@ mod tests {
         assert!(get_handoff("foo/bar").is_none());
         assert!(get_handoff("foo\\bar").is_none());
     }
+
+    #[test]
+    fn list_handoffs_returns_saved_record() {
+        let unique = format!("hd_list_{}", std::process::id());
+        let _ = save_handoff(
+            Some(unique.clone()),
+            "nio".to_string(),
+            "codex".to_string(),
+            "/tmp".to_string(),
+            "list test context".to_string(),
+        );
+        let items = list_handoffs(50);
+        assert!(items.iter().any(|r| r.data_id == unique));
+
+        if let Some(dir) = handoffs_dir() {
+            let _ = fs::remove_file(dir.join(format!("{unique}.json")));
+        }
+        if let Ok(mut map) = HANDOFF_STORE.lock() {
+            map.remove(&unique);
+        }
+    }
 }

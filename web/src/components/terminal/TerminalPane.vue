@@ -528,6 +528,21 @@ function extractTerminalContext(maxLines = 40, maxChars = 800): string {
   return joined.length > maxChars ? joined.slice(-maxChars) : joined
 }
 
+function openHandoffModal() {
+  showContinueMenu.value = false
+  const fromLabel = settingsStore.agentLabelForCommand(props.pane.shell)
+  window.dispatchEvent(
+    new CustomEvent('nio:open-handoff', {
+      detail: {
+        paneId: props.pane.id,
+        fromAgent: fromLabel,
+        cwd: props.pane.cwd,
+        context: extractTerminalContext(),
+      },
+    })
+  )
+}
+
 async function continueToAgent(command: string) {
   showContinueMenu.value = false
   if (command === props.pane.shell) return
@@ -1527,6 +1542,14 @@ async function pasteLatestFromDeskClipboard() {
               @click="continueToAgent(opt.command)"
             >
               <span class="truncate">{{ opt.label }}</span>
+            </button>
+            <div class="my-0.5 border-t border-border/60" />
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] font-medium text-primary hover:bg-muted"
+              @click="openHandoffModal()"
+            >
+              <span class="truncate">Handoff to Pane / Queue...</span>
             </button>
           </div>
         </div>

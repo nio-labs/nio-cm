@@ -348,6 +348,10 @@ async fn handle_command(
                 "mcp_url": crate::handoff::mcp_url()
             }))
         }
+        "list_handoffs" => {
+            let limit = args["limit"].as_u64().unwrap_or(20) as usize;
+            Ok(json!({ "handoffs": crate::handoff::list_handoffs(limit) }))
+        }
         "list_dirs" => {
             let raw_path = args["path"].as_str().unwrap_or("~");
             let path = expand_tilde(raw_path);

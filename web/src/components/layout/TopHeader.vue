@@ -18,6 +18,8 @@ const CommandPaletteModal = defineAsyncComponent(() => import('../terminal/Comma
 const DeskClipboardModal = defineAsyncComponent(() => import('../terminal/DeskClipboardModal.vue'))
 const TaskQueueModal = defineAsyncComponent(() => import('../terminal/TaskQueueModal.vue'))
 const TunnelManagerModal = defineAsyncComponent(() => import('../terminal/TunnelManagerModal.vue'))
+const HandoffModal = defineAsyncComponent(() => import('../terminal/HandoffModal.vue'))
+import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
 
@@ -38,6 +40,8 @@ const showStorageModal = ref(false)
 const showClipboardModal = ref(false)
 const showQueueModal = ref(false)
 const showTunnelModal = ref(false)
+const showHandoffModal = ref(false)
+const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
 const showCommandPalette = ref(false)
@@ -56,12 +60,20 @@ function handlePaletteShortcut(ev: KeyboardEvent) {
   }
 }
 
+function handleOpenHandoffEvent(e: Event) {
+  const detail = (e as CustomEvent<HandoffDraft>).detail
+  handoffDraft.value = detail ?? null
+  showHandoffModal.value = true
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handlePaletteShortcut)
+  window.addEventListener('nio:open-handoff', handleOpenHandoffEvent)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handlePaletteShortcut)
+  window.removeEventListener('nio:open-handoff', handleOpenHandoffEvent)
 })
 
 async function toggleSyncDeskMemory(enabled: boolean) {
@@ -702,6 +714,12 @@ function saveEdit() {
 
     <TunnelManagerModal v-if="showTunnelModal" @close="showTunnelModal = false" />
 
+    <HandoffModal
+      v-if="showHandoffModal"
+      :initial-draft="handoffDraft"
+      @close="showHandoffModal = false; handoffDraft = null"
+    />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -716,6 +734,7 @@ function saveEdit() {
       @openClipboard="showClipboardModal = true"
       @openQueue="showQueueModal = true"
       @openTunnels="showTunnelModal = true"
+      @openHandoff="handoffDraft = null; showHandoffModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />
