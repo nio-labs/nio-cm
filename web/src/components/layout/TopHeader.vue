@@ -86,6 +86,34 @@ onUnmounted(() => {
   window.removeEventListener('nio:open-handoff', handleOpenHandoffEvent)
 })
 
+const deskDiscoverable = ref(false)
+const deskDisplayName = ref('')
+
+async function loadDiscoveryConfig() {
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/discovery/config'))
+    const data = await res.json()
+    if (data?.ok && data.config) {
+      deskDiscoverable.value = Boolean(data.config.discoverable)
+      deskDisplayName.value = data.config.display_name || ''
+    }
+  } catch (_) {}
+}
+
+async function toggleDeskDiscoverable(enabled: boolean) {
+  deskDiscoverable.value = enabled
+  try {
+    await fetch(deskStore.deskHttpUrl('local', '/api/discovery/config'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        discoverable: enabled,
+        display_name: deskDisplayName.value,
+      }),
+    })
+  } catch (_) {}
+}
+
 async function toggleSyncDeskMemory(enabled: boolean) {
   settingsStore.setSyncDeskMemory(enabled)
   try {
@@ -402,7 +430,7 @@ function saveEdit() {
       <Button
         variant="ghost"
         size="icon"
-        @click="showSettingsModal = !showSettingsModal"
+        @click="showSettingsModal = !showSettingsModal; if (showSettingsModal) loadDiscoveryConfig()"
         title="NioCM Settings"
         class="h-7 w-7 text-muted-foreground hover:text-foreground"
       >
@@ -628,6 +656,21 @@ function saveEdit() {
 
             <!-- Tab 4: Memory & Storage -->
             <div v-else-if="settingsTab === 'sharing'" class="space-y-4">
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Auto-Discovery (LAN &amp; Tailscale)</p>
+                    <p class="text-[11px] text-muted-foreground">Let nearby NioCM Desks find this machine for 1-click pairing (requires your Accept).</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    :checked="deskDiscoverable"
+                    @change="toggleDeskDiscoverable(($event.target as HTMLInputElement).checked)"
+                    class="h-4 w-4 rounded border-border bg-background accent-primary shrink-0"
+                  />
+                </div>
+              </div>
+
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <div>

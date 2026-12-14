@@ -100,6 +100,84 @@ const deskUrl = ref('')
 const deskToken = ref('')
 const deskError = ref('')
 
+interface DiscoveredPeer {
+  id: string
+  name: string
+  hostname: string
+  os: string
+  arch: string
+  transport: string
+  http_url: string
+  ws_url: string
+}
+const discoveredPeers = ref<DiscoveredPeer[]>([])
+const scanningPeers = ref(false)
+const pairingPeerId = ref<string | null>(null)
+
+async function scanDiscoverablePeers() {
+  scanningPeers.value = true
+  deskError.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/discovery/peers'))
+    const data = await res.json()
+    if (data?.ok && Array.isArray(data.peers)) {
+      discoveredPeers.value = data.peers
+    }
+  } catch (_) {}
+  finally {
+    scanningPeers.value = false
+  }
+}
+
+async function oneClickConnectPeer(peer: DiscoveredPeer) {
+  pairingPeerId.value = peer.id
+  deskError.value = ''
+  try {
+    const myName = deskStore.localDesk.hostname || 'NioCM Client'
+    const myOs = deskStore.localDesk.os || 'web'
+    const reqRes = await fetch(`${peer.http_url}/api/discovery/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requester_name: myName, requester_os: myOs }),
+    })
+    const reqData = await reqRes.json()
+    if (!reqData?.ok || !reqData.request_id) {
+      deskError.value = reqData?.error || 'Target Desk declined discovery request.'
+      pairingPeerId.value = null
+      return
+    }
+
+    // Poll up to 60s for host Accept
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 1500))
+      const pollRes = await fetch(`${peer.http_url}/api/discovery/request/${encodeURIComponent(reqData.request_id)}`)
+      const pollData = await pollRes.json()
+      if (pollData?.status === 'approved') {
+        const added = deskStore.addDesk({
+          name: peer.name || peer.hostname,
+          url: peer.ws_url || pollData.ws_url,
+          token: pollData.token || undefined,
+          transport: peer.transport === 'tailscale' ? 'tailscale' : 'lan',
+        })
+        ws.connect(added.id)
+        pairingPeerId.value = null
+        showAddDeskModal.value = false
+        return
+      }
+      if (pollData?.status === 'rejected') {
+        deskError.value = `Connection rejected by ${peer.name}.`
+        pairingPeerId.value = null
+        return
+      }
+    }
+    deskError.value = `Timed out waiting for Accept on ${peer.name}.`
+  } catch (err: any) {
+    deskError.value = err?.message || 'Unable to reach peer for 1-click pairing.'
+  } finally {
+    pairingPeerId.value = null
+  }
+}
+
 onMounted(() => {
   deskStore.remoteDesks.forEach((d) => ws.connect(d.id))
 })
@@ -423,7 +501,7 @@ function saveEdit() {
             <Button
               variant="ghost"
               size="sm"
-              @click.stop="showAddDeskModal = true"
+              @click.stop="showAddDeskModal = true; scanDiscoverablePeers()"
               class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px] gap-0.5"
               title="Add remote Desk (Tailscale, Cloudflared, Railway, LAN)"
             >
@@ -515,6 +593,39 @@ function saveEdit() {
     >
       <template #icon><HugeiconsIcon :icon="LaptopAddIcon" class="w-4 h-4" /></template>
       <div class="space-y-4">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="block font-medium text-foreground">Discoverable Desks (LAN &amp; Tailscale)</label>
+            <Button variant="ghost" size="sm" class="h-6 text-[10px]" :disabled="scanningPeers" @click="scanDiscoverablePeers">
+              {{ scanningPeers ? 'Scanning…' : 'Scan' }}
+            </Button>
+          </div>
+          <div v-if="discoveredPeers.length" class="max-h-28 overflow-y-auto rounded-md border border-border bg-muted/20 p-1 space-y-1">
+            <div
+              v-for="peer in discoveredPeers"
+              :key="peer.id"
+              class="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] hover:bg-muted/60"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="font-medium text-foreground truncate">{{ peer.name }}</div>
+                <div class="text-[10px] text-muted-foreground font-mono truncate">{{ peer.transport }} · {{ peer.os }}</div>
+              </div>
+              <Button
+                variant="default"
+                size="sm"
+                class="h-6 text-[10px] shrink-0"
+                :disabled="pairingPeerId === peer.id"
+                @click="oneClickConnectPeer(peer)"
+              >
+                {{ pairingPeerId === peer.id ? 'Waiting Accept…' : '1-Click Connect' }}
+              </Button>
+            </div>
+          </div>
+          <p v-else class="text-[10px] text-muted-foreground">
+            {{ scanningPeers ? 'Searching LAN & Tailscale…' : 'No discoverable Desks found yet. Enable Auto-Discovery in Settings on the target machine.' }}
+          </p>
+        </div>
+
         <div class="space-y-1.5">
           <label class="block font-medium text-foreground">Quick pair (paste niocm --pair JSON)</label>
           <div class="flex items-center gap-2">

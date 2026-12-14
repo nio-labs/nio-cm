@@ -2,6 +2,7 @@ mod alerts;
 mod clipboard;
 mod cron;
 mod desk;
+mod discovery;
 mod doctor;
 mod files;
 mod handoff;
@@ -150,6 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pty_manager: pty_manager.clone(),
     };
     cron::start_cron_scheduler();
+    discovery::start_discovery_service();
 
     // Clean shutdown handler for SIGINT/Ctrl+C
     {
@@ -197,6 +199,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/desk/info", get(desk::desk_info_handler))
         .route("/api/desk/pair", get(desk::desk_pair_handler))
         .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
+        .route("/api/discovery/beacon", get(discovery::beacon_handler))
+        .route(
+            "/api/discovery/config",
+            get(discovery::get_config_handler).post(discovery::set_config_handler),
+        )
+        .route("/api/discovery/peers", get(discovery::list_peers_handler))
+        .route(
+            "/api/discovery/request",
+            post(discovery::request_pair_handler),
+        )
+        .route(
+            "/api/discovery/request/:id",
+            get(discovery::poll_pair_handler),
+        )
+        .route(
+            "/api/discovery/pending",
+            get(discovery::pending_pairs_handler),
+        )
+        .route(
+            "/api/discovery/respond",
+            post(discovery::respond_pair_handler),
+        )
         .route(
             "/api/clipboard",
             get(clipboard::list_clipboard_handler)
