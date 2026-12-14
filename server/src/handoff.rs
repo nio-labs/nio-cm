@@ -755,8 +755,7 @@ pub async fn mcp_handler(
                                 if let Some(parent) = PathBuf::from(dest_path).parent() {
                                     let _ = fs::create_dir_all(parent);
                                 }
-                                fs::copy(&src, dest_path)
-                                    .map_err(|e| format!("Copy error: {e}"))
+                                fs::copy(&src, dest_path).map_err(|e| format!("Copy error: {e}"))
                             },
                         ) {
                             Ok(size) => mcp_text_ok(
@@ -809,7 +808,8 @@ mod tests {
     #[test]
     fn save_and_get_handoff_mirrors_to_workspace() {
         let unique = format!("hd_test_{}", std::process::id());
-        let temp_ws = std::env::temp_dir().join(format!("niocm_handoff_test_{}", std::process::id()));
+        let temp_ws =
+            std::env::temp_dir().join(format!("niocm_handoff_test_{}", std::process::id()));
         let _ = fs::create_dir_all(&temp_ws);
 
         let rec = save_handoff(
@@ -826,7 +826,10 @@ mod tests {
         assert_eq!(fetched.to_agent, "claude");
         assert_eq!(fetched.context, "handoff test context");
 
-        let mirror_file = temp_ws.join(".nio").join("handoffs").join(format!("{unique}.json"));
+        let mirror_file = temp_ws
+            .join(".nio")
+            .join("handoffs")
+            .join(format!("{unique}.json"));
         assert!(mirror_file.is_file(), "expected workspace mirror file");
 
         // Cleanup test artifacts
