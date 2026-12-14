@@ -7,7 +7,7 @@ import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Copy01Icon } from '@hugeicons/core-free-icons'
+import { ClipboardListIcon } from '@hugeicons/core-free-icons'
 
 interface ClipboardItem {
   id: string
@@ -153,7 +153,7 @@ onMounted(() => {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="Copy01Icon" class="w-4 h-4" />
+      <HugeiconsIcon :icon="ClipboardListIcon" class="w-4 h-4" />
     </template>
 
     <div class="space-y-3.5">

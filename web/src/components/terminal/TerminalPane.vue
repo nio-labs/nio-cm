@@ -20,7 +20,7 @@ import AppModal from '../ui/AppModal.vue'
 const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue'))
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, CodeIcon } from '@hugeicons/core-free-icons'
+import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, ClipboardCopyIcon, ClipboardPasteIcon, CodeIcon } from '@hugeicons/core-free-icons'
 
 const props = defineProps<{
   pane: TerminalPane
@@ -1341,7 +1341,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="copySelectionToDeskClipboard"
             >
-              <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <HugeiconsIcon :icon="ClipboardCopyIcon" class="h-3.5 w-3.5 text-muted-foreground" />
               Copy to Desk Clipboard
             </button>
             <button
@@ -1349,7 +1349,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="pasteLatestFromDeskClipboard"
             >
-              <HugeiconsIcon :icon="ArrowDown01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <HugeiconsIcon :icon="ClipboardPasteIcon" class="h-3.5 w-3.5 text-muted-foreground" />
               Paste Desk Clipboard
             </button>
           </div>
