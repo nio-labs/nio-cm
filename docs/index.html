@@ -140,15 +140,19 @@
     }
     .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
     .theme-btn {
-      padding: 5px 10px;
-      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--fg);
-      font-family: inherit;
-      font-size: 12px;
       cursor: pointer;
     }
+    .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
     .codebox {
       max-width: 680px;
       margin: 0 auto;
@@ -231,8 +235,8 @@
       text-align: center;
       padding: 40px 24px;
       border-radius: 16px;
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(18, 24, 33, 0.95));
-      border: 1px solid rgba(16, 185, 129, 0.3);
+      background: linear-gradient(135deg, var(--accent-soft), var(--card));
+      border: 1px solid var(--border);
     }
     footer {
       border-top: 1px solid var(--border);
@@ -258,7 +262,7 @@
         <a href="#install">Install</a>
         <a href="#shortcuts">Shortcuts &amp; FAQ</a>
         <a href="https://github.com/nio-labs/nio-cm">GitHub</a>
-        <button id="themeToggle" class="theme-btn" type="button" aria-label="Toggle theme">Dark</button>
+        <button id="themeToggle" class="theme-btn" type="button" aria-label="Toggle theme" title="Toggle light/dark theme"></button>
       </div>
     </div>
   </nav>
@@ -489,13 +493,21 @@
     (function () {
       var key = 'niocm_docs_theme';
       var btn = document.getElementById('themeToggle');
+      var sunSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
+      var moonSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
       function apply(theme) {
         if (theme === 'dark') {
           document.documentElement.setAttribute('data-theme', 'dark');
-          if (btn) btn.textContent = 'Light';
+          if (btn) {
+            btn.innerHTML = sunSvg;
+            btn.setAttribute('title', 'Switch to light theme');
+          }
         } else {
           document.documentElement.removeAttribute('data-theme');
-          if (btn) btn.textContent = 'Dark';
+          if (btn) {
+            btn.innerHTML = moonSvg;
+            btn.setAttribute('title', 'Switch to dark theme');
+          }
         }
       }
       var saved = null;
