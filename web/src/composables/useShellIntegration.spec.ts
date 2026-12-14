@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseShellSequences } from './useShellIntegration'
+import { detectQuickReplies, parseShellSequences } from './useShellIntegration'
 
 describe('parseShellSequences', () => {
   it('parses OSC 133 prompt, command, and exit code sequences', () => {
@@ -23,5 +23,17 @@ describe('parseShellSequences', () => {
     expect(parseShellSequences(winChunk)).toEqual([
       { type: 'cwd', cwd: 'C:/Users/dev/project' },
     ])
+  })
+})
+
+describe('detectQuickReplies', () => {
+  it('returns yes/no chips for standard confirmation prompts', () => {
+    const opts = detectQuickReplies('Apply changes to main.rs? [y/n]')
+    expect(opts.map((o) => o.label)).toEqual(['Yes (y)', 'No (n)', 'Enter', 'Abort ^C'])
+  })
+
+  it('returns numbered TUI chips when 1/2/3 menu options are present', () => {
+    const opts = detectQuickReplies('Allow tool?\n1. Yes\n2. Yes, always\n3. No')
+    expect(opts.map((o) => o.label)).toEqual(['1', '2', '3', '↑', '↓', 'Enter', 'Esc', 'Abort ^C'])
   })
 })

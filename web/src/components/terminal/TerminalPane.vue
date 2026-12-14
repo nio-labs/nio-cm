@@ -10,7 +10,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
-import { parseShellSequences } from '../../composables/useShellIntegration'
+import { detectQuickReplies, parseShellSequences } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -44,6 +44,21 @@ let spawnPty: () => Promise<void> = async () => {}
 
 type PaneRunStatus = 'idle' | 'running' | 'needs_input' | 'done' | 'error'
 const paneStatus = ref<PaneRunStatus>('idle')
+const lastPromptTail = ref('')
+const quickRepliesDismissed = ref(false)
+const quickReplies = computed(() =>
+  paneStatus.value === 'needs_input' && !quickRepliesDismissed.value
+    ? detectQuickReplies(lastPromptTail.value)
+    : []
+)
+
+function sendQuickReply(seq: string) {
+  quickRepliesDismissed.value = true
+  if (!props.pane.sessionId) return
+  paneStatus.value = 'running'
+  ws.sendCommand('pty_write', { sessionId: props.pane.sessionId, data: seq }, activeDeskId.value).catch(() => {})
+  term?.focus()
+}
 const isDragOver = ref(false)
 const uploadingFile = ref(false)
 const showBlocksView = ref(false)
@@ -661,6 +676,9 @@ onMounted(async () => {
 
   // Send keystrokes to backend PTY
   term.onData((data) => {
+    if (paneStatus.value === 'needs_input') {
+      quickRepliesDismissed.value = true
+    }
     if (props.pane.shell === 'nio') {
       if (data === '\x03') {
         nioExitWasInterrupted = true
@@ -741,7 +759,11 @@ onMounted(async () => {
             blk.output = (blk.output ? `${blk.output}\n${visible}` : visible).slice(0, 8000)
           }
         }
+        if (visible.length > 0) {
+          lastPromptTail.value = `${lastPromptTail.value}\n${visible}`.slice(-800)
+        }
         if (payload.data?.includes('\x07')) {
+          quickRepliesDismissed.value = false
           paneStatus.value = 'needs_input'
           notifyPaneEvent(
             `${props.pane.title} needs input`,
@@ -759,6 +781,7 @@ onMounted(async () => {
             if (paneStatus.value !== 'running') return
             const elapsed = Date.now() - runningStartedAt
             if (/\?\s*$|\[y\/n\]|\(y\/n\)|approve|confirm/i.test(lastLine)) {
+              quickRepliesDismissed.value = false
               paneStatus.value = 'needs_input'
               notifyPaneEvent(
                 `${props.pane.title} needs confirmation`,
@@ -1233,6 +1256,40 @@ async function pasteLatestFromDeskClipboard() {
         @pointerdown.capture="handleFocus"
         @focusin="gridStore.setFocused(pane.id)"
       ></div>
+
+      <!-- Floating Quick-Reply Chips on Agent Prompts -->
+      <div
+        v-if="quickReplies.length > 0"
+        class="absolute bottom-2.5 right-2.5 z-20 flex flex-wrap items-center gap-1 rounded-lg border border-amber-500/40 bg-card/95 px-2 py-1 shadow-lg backdrop-blur-sm max-w-[92%]"
+        @pointerdown.prevent.stop
+        @click.stop
+      >
+        <span class="text-[10px] font-medium text-amber-500 mr-0.5">Reply:</span>
+        <button
+          v-for="opt in quickReplies"
+          :key="opt.label"
+          type="button"
+          @click.stop="sendQuickReply(opt.seq)"
+          class="px-2 py-0.5 rounded text-[11px] font-mono border transition-colors"
+          :class="
+            opt.variant === 'primary'
+              ? 'border-primary/50 bg-primary/15 text-primary hover:bg-primary/25 font-medium'
+              : opt.variant === 'danger'
+                ? 'border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20'
+                : 'border-border bg-background text-foreground hover:bg-muted'
+          "
+        >
+          {{ opt.label }}
+        </button>
+        <button
+          type="button"
+          @click.stop="quickRepliesDismissed = true"
+          title="Dismiss quick replies"
+          class="ml-0.5 px-1 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          ×
+        </button>
+      </div>
     </div>
 
     <!-- Mobile Touch Keybar (< 768px) -->

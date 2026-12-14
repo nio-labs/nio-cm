@@ -60,3 +60,40 @@ export function parseShellSequences(chunk: string): ShellIntegrationEvent[] {
 
   return events
 }
+
+export interface QuickReplyOption {
+  label: string
+  seq: string
+  variant?: 'primary' | 'danger' | 'default'
+}
+
+export function detectQuickReplies(tailText: string): QuickReplyOption[] {
+  const hasOne = /(?:^|\n)\s*1[.)\]]\s+\S/m.test(tailText)
+  const hasTwo = /(?:^|\n)\s*2[.)\]]\s+\S/m.test(tailText)
+  const hasThree = /(?:^|\n)\s*3[.)\]]\s+\S/m.test(tailText)
+
+  if (hasOne && hasTwo) {
+    const opts: QuickReplyOption[] = [
+      { label: '1', seq: '1', variant: 'primary' },
+      { label: '2', seq: '2' },
+    ]
+    if (hasThree) {
+      opts.push({ label: '3', seq: '3' })
+    }
+    opts.push(
+      { label: '↑', seq: '\x1b[A' },
+      { label: '↓', seq: '\x1b[B' },
+      { label: 'Enter', seq: '\r' },
+      { label: 'Esc', seq: '\x1b' },
+      { label: 'Abort ^C', seq: '\x03', variant: 'danger' }
+    )
+    return opts
+  }
+
+  return [
+    { label: 'Yes (y)', seq: 'y\r', variant: 'primary' },
+    { label: 'No (n)', seq: 'n\r' },
+    { label: 'Enter', seq: '\r' },
+    { label: 'Abort ^C', seq: '\x03', variant: 'danger' },
+  ]
+}
