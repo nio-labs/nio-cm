@@ -1,3 +1,4 @@
+mod alerts;
 mod clipboard;
 mod cron;
 mod desk;

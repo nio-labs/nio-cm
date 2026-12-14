@@ -352,6 +352,17 @@ async fn handle_command(
             let limit = args["limit"].as_u64().unwrap_or(20) as usize;
             Ok(json!({ "handoffs": crate::handoff::list_handoffs(limit) }))
         }
+        "send_alert_webhook" => {
+            let url = args["url"].as_str().ok_or("Missing webhook url")?;
+            let format = args["format"].as_str().unwrap_or("generic");
+            let event = args["event"].as_str().unwrap_or("alert");
+            let title = args["title"].as_str().unwrap_or("NioCM Alert");
+            let message = args["message"].as_str().unwrap_or("");
+            let pane = args["pane"].as_str().unwrap_or("unknown");
+            let desk = args["desk"].as_str().unwrap_or("local");
+            crate::alerts::send_webhook(url, format, event, title, message, pane, desk).await?;
+            Ok(json!({ "status": "sent" }))
+        }
         "list_dirs" => {
             let raw_path = args["path"].as_str().unwrap_or("~");
             let path = expand_tilde(raw_path);

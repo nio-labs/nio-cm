@@ -11,6 +11,7 @@ import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStor
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useQueueStore } from '../../stores/queueStore'
 import { useTunnelStore } from '../../stores/tunnelStore'
+import { useAlertStore } from '../../stores/alertStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { detectListeningPorts, detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
@@ -59,6 +60,7 @@ const detectedSecret = ref<DetectedSecret | null>(null)
 const vaultSaveStatus = ref('')
 const detectedPorts = ref<number[]>([])
 const tunnelStore = useTunnelStore()
+const alertStore = useAlertStore()
 
 async function openOrTunnelPort(port: number) {
   if (activeDeskId.value === 'local') {
@@ -842,8 +844,15 @@ onMounted(async () => {
 
   watch(
     paneStatus,
-    (st) => {
+    (st, prev) => {
       queueStore.setPaneStatus(props.pane.id, st)
+      void alertStore.notifyPaneTransition({
+        paneId: props.pane.id,
+        paneTitle: props.pane.title,
+        deskName: deskStore.deskLabel(activeDeskId.value),
+        prevStatus: prev,
+        nextStatus: st,
+      })
     },
     { immediate: true }
   )

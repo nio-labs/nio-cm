@@ -7,6 +7,7 @@ import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useQueueStore } from '../../stores/queueStore'
 import { useTunnelStore } from '../../stores/tunnelStore'
+import { useAlertStore } from '../../stores/alertStore'
 import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
@@ -20,6 +21,7 @@ const TaskQueueModal = defineAsyncComponent(() => import('../terminal/TaskQueueM
 const TunnelManagerModal = defineAsyncComponent(() => import('../terminal/TunnelManagerModal.vue'))
 const HandoffModal = defineAsyncComponent(() => import('../terminal/HandoffModal.vue'))
 const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/LayoutProfilesModal.vue'))
+const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRulesModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -30,6 +32,7 @@ const settingsStore = useSettingsStore()
 const deskStore = useDeskStore()
 const queueStore = useQueueStore()
 const tunnelStore = useTunnelStore()
+const alertStore = useAlertStore()
 const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdate } = usePwa()
 
 const isEditingSession = ref(false)
@@ -43,6 +46,7 @@ const showQueueModal = ref(false)
 const showTunnelModal = ref(false)
 const showHandoffModal = ref(false)
 const showProfilesModal = ref(false)
+const showAlertsModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -318,6 +322,21 @@ function saveEdit() {
         >
           {{ queueStore.queuedCount }}
         </span>
+      </Button>
+
+      <!-- Agent Alert Rules -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showAlertsModal = !showAlertsModal"
+        title="Agent Alert Rules &amp; Webhooks"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full"
+          :class="alertStore.isAnyAlertEnabled ? 'bg-emerald-500' : 'bg-muted-foreground/40'"
+        />
+        <span class="hidden sm:inline">Alerts</span>
       </Button>
 
       <!-- Saved Layout Profiles -->
@@ -735,6 +754,8 @@ function saveEdit() {
 
     <LayoutProfilesModal v-if="showProfilesModal" @close="showProfilesModal = false" />
 
+    <AlertRulesModal v-if="showAlertsModal" @close="showAlertsModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -751,6 +772,7 @@ function saveEdit() {
       @openTunnels="showTunnelModal = true"
       @openHandoff="handoffDraft = null; showHandoffModal = true"
       @openProfiles="showProfilesModal = true"
+      @openAlerts="showAlertsModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />

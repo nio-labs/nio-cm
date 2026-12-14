@@ -26,6 +26,7 @@ const emit = defineEmits<{
   (e: 'openTunnels'): void
   (e: 'openHandoff'): void
   (e: 'openProfiles'): void
+  (e: 'openAlerts'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -183,6 +184,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Cross-Desk Clipboard',
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
+    },
+    {
+      id: 'act-alerts',
+      category: 'Action',
+      title: 'Agent Alert Rules & Webhooks',
+      subtitle: 'Configure Desktop Notifications and Slack / Discord webhooks',
+      run: () => emit('openAlerts'),
     },
     {
       id: 'act-profiles',
