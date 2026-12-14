@@ -8,6 +8,7 @@ mod nio_setup;
 mod pty;
 mod share;
 mod storage;
+mod toolpacks;
 mod tunnel;
 mod vault;
 mod worktree;
@@ -191,6 +192,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/desk/info", get(desk::desk_info_handler))
         .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
         .route("/api/diagnostics", get(doctor::diagnostics_handler))
+        .route(
+            "/api/toolpacks",
+            get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
+        )
         .route(
             "/api/vault",
             get(vault::list_vault_handler).post(vault::save_vault_handler),

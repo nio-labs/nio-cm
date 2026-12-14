@@ -33,6 +33,17 @@ const ws = useWebSocket()
 const search = ref('')
 const selectedIndex = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
+const toolPacks = ref<
+  Array<{
+    name: string
+    description: string
+    command: string
+    cwd?: string
+    category: string
+    expose_mcp: boolean
+    expose_palette: boolean
+  }>
+>([])
 
 function deskHandle(d: Desk): string {
   return d.alias || d.hostname || d.name.toLowerCase().replace(/\s+/g, '-')
@@ -112,6 +123,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: `#${pane.sequenceId || 1} ${pane.title}`,
       subtitle: `${deskStore.deskLabel(pane.deskId)} · ${pane.cwd || '~'}`,
       run: () => gridStore.setFocused(pane.id),
+    })
+  }
+
+  // Workspace & global Tool Packs (.niocm/tools.json)
+  const focused = gridStore.activePanes.find((p) => p.id === gridStore.focusedPaneId) || gridStore.activePanes[0]
+  const targetDesk = deskStore.getDesk(focused?.deskId)
+  for (const tool of toolPacks.value) {
+    if (!tool.expose_palette) continue
+    items.push({
+      id: `toolpack-${tool.name}`,
+      category: tool.category || 'Tool Pack',
+      title: tool.name,
+      subtitle: tool.description || tool.command,
+      run: () => dispatchToDesks([targetDesk], tool.command, 'shell'),
     })
   }
 
@@ -413,6 +438,22 @@ function handleKeydown(ev: KeyboardEvent) {
 onMounted(async () => {
   await nextTick()
   inputEl.value?.focus()
+  const focused = gridStore.activePanes.find((p) => p.id === gridStore.focusedPaneId) || gridStore.activePanes[0]
+  const cwd = focused?.cwd && focused.cwd !== '~' ? focused.cwd : ''
+  try {
+    const res = await fetch(
+      deskStore.deskHttpUrl(
+        focused?.deskId || 'local',
+        `/api/toolpacks${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`
+      )
+    )
+    const data = await res.json()
+    if (data?.ok && Array.isArray(data.tools)) {
+      toolPacks.value = data.tools
+    }
+  } catch {
+    // Best-effort load; palette still works offline
+  }
 })
 </script>
 

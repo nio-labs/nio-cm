@@ -206,188 +206,192 @@ pub async fn mcp_handler(
                 "serverInfo": { "name": "niocm-niodb", "version": env!("CARGO_PKG_VERSION") }
             }
         })),
-        "tools/list" => Json(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {
-                "tools": [
-                    {
-                        "name": "get_handoff",
-                        "description": "Fetch full NioDB agent handoff context by data_id.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "data_id": { "type": "string", "description": "Handoff data_id (e.g. hd_...)" }
-                            },
-                            "required": ["data_id"]
-                        }
-                    },
-                    {
-                        "name": "save_handoff",
-                        "description": "Save structured handoff context to NioDB and get a data_id.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "data_id": { "type": "string" },
-                                "from_agent": { "type": "string" },
-                                "to_agent": { "type": "string" },
-                                "cwd": { "type": "string" },
-                                "context": { "type": "string" }
-                            },
-                            "required": ["from_agent", "to_agent", "context"]
-                        }
-                    },
-                    {
-                        "name": "list_handoffs",
-                        "description": "List recent NioDB handoff data_ids.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "limit": { "type": "integer" }
-                            }
-                        }
-                    },
-                    {
-                        "name": "desk_info",
-                        "description": "Return this NioCM desk's identity, OS, arch, hostname, port, and capabilities.",
-                        "inputSchema": { "type": "object", "properties": {} }
-                    },
-                    {
-                        "name": "pane_list",
-                        "description": "List active terminal and AI agent PTY panes running on this desk.",
-                        "inputSchema": { "type": "object", "properties": {} }
-                    },
-                    {
-                        "name": "pane_spawn",
-                        "description": "Spawn a new PTY pane on this desk (shell or AI agent CLI) and optionally run an initial command.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "session_id": { "type": "string" },
-                                "shell": { "type": "string" },
-                                "args": { "type": "array", "items": { "type": "string" } },
-                                "cwd": { "type": "string" },
-                                "command": { "type": "string" },
-                                "cols": { "type": "integer" },
-                                "rows": { "type": "integer" }
-                            }
-                        }
-                    },
-                    {
-                        "name": "pane_send",
-                        "description": "Send input text or a command to an existing PTY pane by session_id.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "session_id": { "type": "string" },
-                                "data": { "type": "string" },
-                                "submit": { "type": "boolean" }
-                            },
-                            "required": ["session_id", "data"]
-                        }
-                    },
-                    {
-                        "name": "pane_read",
-                        "description": "Read recent output lines from an existing PTY pane by session_id.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "session_id": { "type": "string" },
-                                "lines": { "type": "integer" }
-                            },
-                            "required": ["session_id"]
-                        }
-                    },
-                    {
-                        "name": "memory_save",
-                        "description": "Save a structured Desk Memory record to NioDB (respects opt-in sync setting unless force=true).",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "desk_id": { "type": "string" },
-                                "desk_name": { "type": "string" },
-                                "repo": { "type": "string" },
-                                "cwd": { "type": "string" },
-                                "summary": { "type": "string" },
-                                "decisions": { "type": "array", "items": { "type": "string" } },
-                                "commands": { "type": "array", "items": { "type": "string" } },
-                                "tags": { "type": "array", "items": { "type": "string" } },
-                                "force": { "type": "boolean" }
-                            },
-                            "required": ["summary"]
-                        }
-                    },
-                    {
-                        "name": "memory_recall",
-                        "description": "Query shared NioDB Desk Memories across Desks using natural-language recall (Dolphin + NioDB).",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "query": { "type": "string" },
-                                "desk_id": { "type": "string" },
-                                "limit": { "type": "integer" }
-                            },
-                            "required": ["query"]
-                        }
-                    },
-                    {
-                        "name": "desk_transfer",
-                        "description": "Write or copy a file artifact onto this Desk's workspace or ~/.nio/uploads directory.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "filename": { "type": "string" },
-                                "cwd": { "type": "string" },
-                                "content": { "type": "string" },
-                                "source_path": { "type": "string" }
-                            },
-                            "required": ["filename"]
-                        }
-                    },
-                    {
-                        "name": "storage_list",
-                        "description": "List files and folders on the configured Shared Desk Storage Hub (or local Desk storage).",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "path": { "type": "string" },
-                                "hub_url": { "type": "string" },
-                                "hub_token": { "type": "string" }
-                            }
-                        }
-                    },
-                    {
-                        "name": "storage_put",
-                        "description": "Upload a local file (or text content) to the Shared Desk Storage Hub.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "remote_path": { "type": "string" },
-                                "source_path": { "type": "string" },
-                                "content": { "type": "string" },
-                                "hub_url": { "type": "string" },
-                                "hub_token": { "type": "string" }
-                            },
-                            "required": ["remote_path"]
-                        }
-                    },
-                    {
-                        "name": "storage_get",
-                        "description": "Download a file from the Shared Desk Storage Hub into a local path.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "remote_path": { "type": "string" },
-                                "dest_path": { "type": "string" },
-                                "hub_url": { "type": "string" },
-                                "hub_token": { "type": "string" }
-                            },
-                            "required": ["remote_path", "dest_path"]
+        "tools/list" => {
+            let mut tools_val = json!([
+                {
+                    "name": "get_handoff",
+                    "description": "Fetch full NioDB agent handoff context by data_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "data_id": { "type": "string", "description": "Handoff data_id (e.g. hd_...)" }
+                        },
+                        "required": ["data_id"]
+                    }
+                },
+                {
+                    "name": "save_handoff",
+                    "description": "Save structured handoff context to NioDB and get a data_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "data_id": { "type": "string" },
+                            "from_agent": { "type": "string" },
+                            "to_agent": { "type": "string" },
+                            "cwd": { "type": "string" },
+                            "context": { "type": "string" }
+                        },
+                        "required": ["from_agent", "to_agent", "context"]
+                    }
+                },
+                {
+                    "name": "list_handoffs",
+                    "description": "List recent NioDB handoff data_ids.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "limit": { "type": "integer" }
                         }
                     }
-                ]
+                },
+                {
+                    "name": "desk_info",
+                    "description": "Return this NioCM desk's identity, OS, arch, hostname, port, and capabilities.",
+                    "inputSchema": { "type": "object", "properties": {} }
+                },
+                {
+                    "name": "pane_list",
+                    "description": "List active terminal and AI agent PTY panes running on this desk.",
+                    "inputSchema": { "type": "object", "properties": {} }
+                },
+                {
+                    "name": "pane_spawn",
+                    "description": "Spawn a new PTY pane on this desk (shell or AI agent CLI) and optionally run an initial command.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "session_id": { "type": "string" },
+                            "shell": { "type": "string" },
+                            "args": { "type": "array", "items": { "type": "string" } },
+                            "cwd": { "type": "string" },
+                            "command": { "type": "string" },
+                            "cols": { "type": "integer" },
+                            "rows": { "type": "integer" }
+                        }
+                    }
+                },
+                {
+                    "name": "pane_send",
+                    "description": "Send input text or a command to an existing PTY pane by session_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "session_id": { "type": "string" },
+                            "data": { "type": "string" },
+                            "submit": { "type": "boolean" }
+                        },
+                        "required": ["session_id", "data"]
+                    }
+                },
+                {
+                    "name": "pane_read",
+                    "description": "Read recent output lines from an existing PTY pane by session_id.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "session_id": { "type": "string" },
+                            "lines": { "type": "integer" }
+                        },
+                        "required": ["session_id"]
+                    }
+                },
+                {
+                    "name": "memory_save",
+                    "description": "Save a structured Desk Memory record to NioDB (respects opt-in sync setting unless force=true).",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "desk_id": { "type": "string" },
+                            "desk_name": { "type": "string" },
+                            "repo": { "type": "string" },
+                            "cwd": { "type": "string" },
+                            "summary": { "type": "string" },
+                            "decisions": { "type": "array", "items": { "type": "string" } },
+                            "commands": { "type": "array", "items": { "type": "string" } },
+                            "tags": { "type": "array", "items": { "type": "string" } },
+                            "force": { "type": "boolean" }
+                        },
+                        "required": ["summary"]
+                    }
+                },
+                {
+                    "name": "memory_recall",
+                    "description": "Query shared NioDB Desk Memories across Desks using natural-language recall (Dolphin + NioDB).",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string" },
+                            "desk_id": { "type": "string" },
+                            "limit": { "type": "integer" }
+                        },
+                        "required": ["query"]
+                    }
+                },
+                {
+                    "name": "desk_transfer",
+                    "description": "Write or copy a file artifact onto this Desk's workspace or ~/.nio/uploads directory.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "filename": { "type": "string" },
+                            "cwd": { "type": "string" },
+                            "content": { "type": "string" },
+                            "source_path": { "type": "string" }
+                        },
+                        "required": ["filename"]
+                    }
+                },
+                {
+                    "name": "storage_list",
+                    "description": "List files and folders on the configured Shared Desk Storage Hub (or local Desk storage).",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "path": { "type": "string" },
+                            "hub_url": { "type": "string" },
+                            "hub_token": { "type": "string" }
+                        }
+                    }
+                },
+                {
+                    "name": "storage_put",
+                    "description": "Upload a local file (or text content) to the Shared Desk Storage Hub.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "remote_path": { "type": "string" },
+                            "source_path": { "type": "string" },
+                            "content": { "type": "string" },
+                            "hub_url": { "type": "string" },
+                            "hub_token": { "type": "string" }
+                        },
+                        "required": ["remote_path"]
+                    }
+                },
+                {
+                    "name": "storage_get",
+                    "description": "Download a file from the Shared Desk Storage Hub into a local path.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "remote_path": { "type": "string" },
+                            "dest_path": { "type": "string" },
+                            "hub_url": { "type": "string" },
+                            "hub_token": { "type": "string" }
+                        },
+                        "required": ["remote_path", "dest_path"]
+                    }
+                }
+            ]);
+            if let Some(arr) = tools_val.as_array_mut() {
+                arr.extend(crate::toolpacks::mcp_tool_definitions(None));
             }
-        })),
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": tools_val }
+            }))
+        }
         "tools/call" => {
             let params = &req["params"];
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
@@ -788,7 +792,23 @@ pub async fn mcp_handler(
                         }
                     }
                 }
-                _ => mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'")),
+                _ => {
+                    let cwd_opt = args.get("cwd").and_then(Value::as_str);
+                    let extra_args = args.get("args").and_then(Value::as_str);
+                    let custom = crate::toolpacks::load_tools(cwd_opt)
+                        .into_iter()
+                        .find(|t| t.expose_mcp && t.name == tool_name);
+                    if let Some(tool) = custom {
+                        match crate::toolpacks::execute_tool_command(&tool, extra_args, cwd_opt)
+                            .await
+                        {
+                            Ok(val) => mcp_text_ok(id, &val),
+                            Err(e) => mcp_err(id, -32000, e),
+                        }
+                    } else {
+                        mcp_err(id, -32601, format!("Unknown MCP tool '{tool_name}'"))
+                    }
+                }
             }
         }
         _ => mcp_err(id, -32601, format!("Unsupported MCP method '{method}'")),

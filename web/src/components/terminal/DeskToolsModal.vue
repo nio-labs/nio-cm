@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/vue'
 import { FolderOpenIcon } from '@hugeicons/core-free-icons'
 
 const props = defineProps<{
-  initialTab?: 'worktrees' | 'vault' | 'cron'
+  initialTab?: 'worktrees' | 'vault' | 'cron' | 'tools'
 }>()
 
 const emit = defineEmits<{
@@ -21,7 +21,7 @@ const deskStore = useDeskStore()
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
 
-const activeTab = ref<'worktrees' | 'vault' | 'cron'>(props.initialTab || 'worktrees')
+const activeTab = ref<'worktrees' | 'vault' | 'cron' | 'tools'>(props.initialTab || 'worktrees')
 const selectedDeskId = ref('local')
 const errorMsg = ref('')
 const statusMsg = ref('')
@@ -241,12 +241,89 @@ async function deleteCron(id: string) {
   await loadCron()
 }
 
+// Tool Packs state
+const toolName = ref('')
+const toolCommand = ref('')
+const toolDesc = ref('')
+const toolExposeMcp = ref(true)
+const toolExposePalette = ref(true)
+const toolPacksSource = ref('')
+const toolPacks = ref<
+  Array<{
+    name: string
+    description: string
+    command: string
+    category: string
+    expose_mcp: boolean
+    expose_palette: boolean
+  }>
+>([])
+
+async function loadToolPacks() {
+  errorMsg.value = ''
+  const cwd = wtCwd.value.trim()
+  try {
+    const res = await fetch(
+      deskStore.deskHttpUrl(
+        selectedDeskId.value,
+        `/api/toolpacks${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`
+      )
+    )
+    const data = await res.json()
+    if (data?.ok) {
+      toolPacks.value = Array.isArray(data.tools) ? data.tools : []
+      toolPacksSource.value = data.source || ''
+    }
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Failed to load tool packs'
+  }
+}
+
+async function saveToolPack() {
+  errorMsg.value = ''
+  statusMsg.value = ''
+  if (!toolName.value.trim() || !toolCommand.value.trim()) {
+    errorMsg.value = 'Tool name and command are required.'
+    return
+  }
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(selectedDeskId.value, '/api/toolpacks'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cwd: wtCwd.value.trim() || null,
+        tool: {
+          name: toolName.value.trim(),
+          description: toolDesc.value.trim(),
+          command: toolCommand.value.trim(),
+          category: 'Tool Pack',
+          expose_mcp: toolExposeMcp.value,
+          expose_palette: toolExposePalette.value,
+        },
+      }),
+    })
+    const data = await res.json()
+    if (!data?.ok) {
+      errorMsg.value = data?.error || 'Failed to save tool'
+      return
+    }
+    toolName.value = ''
+    toolCommand.value = ''
+    toolDesc.value = ''
+    statusMsg.value = `Saved to ${data.path}`
+    await loadToolPacks()
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Failed to save tool'
+  }
+}
+
 function reloadActiveTab() {
   errorMsg.value = ''
   statusMsg.value = ''
   if (activeTab.value === 'worktrees') loadWorktrees()
   else if (activeTab.value === 'vault') loadVault()
-  else loadCron()
+  else if (activeTab.value === 'cron') loadCron()
+  else loadToolPacks()
 }
 
 onMounted(() => {
@@ -273,6 +350,7 @@ onMounted(() => {
               { id: 'worktrees', label: 'Git Worktrees' },
               { id: 'vault', label: '.env Vault' },
               { id: 'cron', label: 'Scheduled Jobs' },
+              { id: 'tools', label: 'Tool Packs' },
             ]"
             :key="tab.id"
             type="button"
@@ -375,7 +453,7 @@ onMounted(() => {
       </div>
 
       <!-- Tab 3: Scheduled Jobs -->
-      <div v-else class="space-y-3">
+      <div v-else-if="activeTab === 'cron'" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <input v-model="cronName" type="text" placeholder="Job name" class="px-2.5 py-1.5 rounded-md border border-border bg-background text-xs outline-none" />
           <input v-model="cronCwd" type="text" placeholder="Working folder" class="px-2.5 py-1.5 rounded-md border border-border bg-background text-xs font-mono outline-none" />
@@ -406,6 +484,64 @@ onMounted(() => {
               </div>
             </div>
             <div class="text-[10px] font-mono text-muted-foreground truncate">$ {{ job.command }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool Packs Tab -->
+      <div v-else class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input
+            v-model="toolName"
+            type="text"
+            placeholder="Tool name (e.g. run_tests)"
+            class="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-mono outline-none focus:border-primary"
+          />
+          <input
+            v-model="toolCommand"
+            type="text"
+            placeholder="Command (e.g. cargo test)"
+            class="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-mono outline-none focus:border-primary"
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px]">
+          <input
+            v-model="toolDesc"
+            type="text"
+            placeholder="Description (optional)"
+            class="flex-1 min-w-[180px] h-8 px-2.5 rounded-md border border-border bg-background text-xs outline-none focus:border-primary"
+          />
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input v-model="toolExposeMcp" type="checkbox" class="accent-primary" />
+            <span>MCP</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input v-model="toolExposePalette" type="checkbox" class="accent-primary" />
+            <span>Palette</span>
+          </label>
+          <Button variant="default" size="sm" @click="saveToolPack">Save Tool</Button>
+        </div>
+        <p v-if="toolPacksSource" class="text-[10px] font-mono text-muted-foreground truncate">
+          Target: {{ toolPacksSource }}
+        </p>
+        <div class="max-h-56 overflow-y-auto space-y-1.5">
+          <div v-if="toolPacks.length === 0" class="text-[11px] text-muted-foreground py-2">
+            No custom tool packs yet. Add one above to expose it to MCP agents &amp; Command Palette.
+          </div>
+          <div
+            v-for="t in toolPacks"
+            :key="t.name"
+            class="rounded-md border border-border bg-muted/30 p-2 space-y-1"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xs font-mono font-medium text-foreground truncate">{{ t.name }}</span>
+                <Badge v-if="t.expose_mcp" variant="outline" class="text-[9px]">MCP</Badge>
+                <Badge v-if="t.expose_palette" variant="secondary" class="text-[9px]">Palette</Badge>
+              </div>
+              <span v-if="t.description" class="text-[10px] text-muted-foreground truncate">{{ t.description }}</span>
+            </div>
+            <div class="text-[10px] font-mono text-muted-foreground truncate">$ {{ t.command }}</div>
           </div>
         </div>
       </div>
