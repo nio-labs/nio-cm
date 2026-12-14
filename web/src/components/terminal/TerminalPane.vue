@@ -1036,11 +1036,19 @@ onMounted(async () => {
   })
 
   resizeObserver.observe(terminalEl.value)
+  window.addEventListener('nio:focus-pane', handleFocusPaneEvent as EventListener)
 })
+
+function handleFocusPaneEvent(ev: CustomEvent<{ paneId?: string }>) {
+  if (ev.detail?.paneId === props.pane.id) {
+    requestAnimationFrame(() => term?.focus())
+  }
+}
 
 onUnmounted(() => {
   queueStore.removePaneStatus(props.pane.id)
   window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
+  window.removeEventListener('nio:focus-pane', handleFocusPaneEvent as EventListener)
   if (statusTimer) clearTimeout(statusTimer)
   if (pendingWriteRaf !== null) {
     cancelAnimationFrame(pendingWriteRaf)

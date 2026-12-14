@@ -3,13 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useGridStore } from '../../stores/gridStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useWebSocket } from '../../composables/useWebSocket'
+import { nextPaneIdByDelta } from '../../composables/useMobileTouchKeys'
 import TerminalPane from './TerminalPane.vue'
+import MobileTouchBar from './MobileTouchBar.vue'
 import Button from '../ui/Button.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, CommandLineIcon, AiSparklesIcon } from '@hugeicons/core-free-icons'
 
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
+const ws = useWebSocket()
 const isMobile = useMediaQuery('(max-width: 767px)')
 const activeMobilePaneId = computed(() => {
   const focused = gridStore.focusedPaneId
@@ -18,6 +22,69 @@ const activeMobilePaneId = computed(() => {
   }
   return gridStore.activePanes[0]?.id ?? null
 })
+const activeMobilePane = computed(
+  () => gridStore.activePanes.find((p) => p.id === activeMobilePaneId.value) ?? null
+)
+
+function sendMobileKey(seq: string) {
+  const pane = activeMobilePane.value
+  if (!pane?.sessionId) return
+  ws.sendCommand(
+    'pty_write',
+    { sessionId: pane.sessionId, data: seq },
+    pane.deskId || 'local'
+  ).catch(() => {})
+}
+
+async function pasteToMobilePane() {
+  const pane = activeMobilePane.value
+  if (!pane?.sessionId || !navigator.clipboard?.readText) return
+  try {
+    const text = await navigator.clipboard.readText()
+    if (!text) return
+    await ws.sendCommand(
+      'pty_write',
+      { sessionId: pane.sessionId, data: text },
+      pane.deskId || 'local'
+    )
+  } catch {}
+}
+
+function focusMobilePane() {
+  if (!activeMobilePaneId.value) return
+  window.dispatchEvent(
+    new CustomEvent('nio:focus-pane', { detail: { paneId: activeMobilePaneId.value } })
+  )
+}
+
+function switchMobilePane(delta: -1 | 1) {
+  const nextId = nextPaneIdByDelta(
+    gridStore.activePanes.map((p) => p.id),
+    activeMobilePaneId.value,
+    delta
+  )
+  if (nextId) {
+    gridStore.setFocused(nextId)
+  }
+}
+
+let mobileTouchStartX = 0
+let mobileTouchStartY = 0
+
+function onMobileTouchStart(e: TouchEvent) {
+  if (e.touches.length !== 1) return
+  mobileTouchStartX = e.touches[0].clientX
+  mobileTouchStartY = e.touches[0].clientY
+}
+
+function onMobileTouchEnd(e: TouchEvent) {
+  if (gridStore.activePanes.length <= 1 || e.changedTouches.length !== 1) return
+  const dx = e.changedTouches[0].clientX - mobileTouchStartX
+  const dy = e.changedTouches[0].clientY - mobileTouchStartY
+  if (Math.abs(dx) >= 72 && Math.abs(dx) > Math.abs(dy) * 2) {
+    switchMobilePane(dx < 0 ? 1 : -1)
+  }
+}
 const gridElement = ref<HTMLElement | null>(null)
 const columnDividerPositions = ref<number[]>([])
 const rowDividerPositions = ref<Array<{ left: number; top: number; width: number }>>([])
@@ -234,7 +301,11 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
           </button>
         </div>
 
-        <div class="flex-1 min-h-0 w-full relative">
+        <div
+          class="flex-1 min-h-0 w-full relative"
+          @touchstart.passive="onMobileTouchStart"
+          @touchend.passive="onMobileTouchEnd"
+        >
           <TerminalPane
             v-for="(pane, idx) in gridStore.activePanes"
             v-show="pane.id === activeMobilePaneId"
@@ -244,6 +315,15 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
             class="w-full h-full"
           />
         </div>
+
+        <MobileTouchBar
+          :has-session="Boolean(activeMobilePane?.sessionId)"
+          :pane-count="gridStore.activePanes.length"
+          @send-key="sendMobileKey"
+          @paste-clipboard="pasteToMobilePane"
+          @focus-terminal="focusMobilePane"
+          @switch-pane="switchMobilePane"
+        />
       </div>
     </template>
 
