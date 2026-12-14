@@ -1,7 +1,87 @@
+use crate::desk;
+use axum::{
+    extract::Query,
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::process::Stdio;
+use std::{
+    fs,
+    path::PathBuf,
+    process::Stdio,
+    sync::{LazyLock, Mutex},
+};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AlertConfig {
+    #[serde(default)]
+    pub webhook_enabled: bool,
+    #[serde(default = "default_webhook_format")]
+    pub webhook_format: String,
+    #[serde(default)]
+    pub webhook_url: String,
+}
+
+fn default_webhook_format() -> String {
+    "slack".to_string()
+}
+
+static ALERT_CONFIG_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+fn alert_config_path() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".nio")
+        .join("niodb")
+        .join("alert_config.json")
+}
+
+pub fn load_alert_config() -> AlertConfig {
+    let _g = ALERT_CONFIG_LOCK.lock().ok();
+    let Ok(raw) = fs::read_to_string(alert_config_path()) else {
+        return AlertConfig::default();
+    };
+    serde_json::from_str::<AlertConfig>(&raw).unwrap_or_default()
+}
+
+pub fn save_alert_config(cfg: &AlertConfig) {
+    let _g = ALERT_CONFIG_LOCK.lock().ok();
+    let path = alert_config_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(cfg) {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+pub async fn get_alert_config_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    Json(json!({ "ok": true, "config": load_alert_config() })).into_response()
+}
+
+pub async fn set_alert_config_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(cfg): Json<AlertConfig>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    save_alert_config(&cfg);
+    Json(json!({ "ok": true, "config": cfg })).into_response()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WebhookFormat {

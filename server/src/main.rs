@@ -246,6 +246,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(memory::get_config_handler).post(memory::set_config_handler),
         )
         .route(
+            "/api/alerts/config",
+            get(alerts::get_alert_config_handler).post(alerts::set_alert_config_handler),
+        )
+        .route(
             "/api/memory",
             get(memory::list_memory_handler).post(memory::save_memory_handler),
         )

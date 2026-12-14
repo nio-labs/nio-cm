@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useWebSocket } from '../composables/useWebSocket'
+import { useDeskStore } from './deskStore'
 
 export type AlertEventKind = 'needs_input' | 'done' | 'error'
 export type WebhookFormat = 'slack' | 'discord' | 'generic'
@@ -42,6 +43,7 @@ const DEFAULT_CONFIG: AlertRuleConfig = {
 
 export const useAlertStore = defineStore('alerts', () => {
   const ws = useWebSocket()
+  const deskStore = useDeskStore()
   const config = ref<AlertRuleConfig>({
     ...DEFAULT_CONFIG,
     events: { ...DEFAULT_CONFIG.events },
@@ -68,10 +70,26 @@ export const useAlertStore = defineStore('alerts', () => {
     console.warn('Failed to parse alert rules from localStorage')
   }
 
+  function syncBackendWebhookConfig(val: AlertRuleConfig) {
+    try {
+      const url = deskStore.deskHttpUrl('local', '/api/alerts/config')
+      void fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webhook_enabled: val.webhookEnabled,
+          webhook_format: val.webhookFormat,
+          webhook_url: val.webhookUrl.trim(),
+        }),
+      }).catch(() => {})
+    } catch {}
+  }
+
   watch(
     config,
     (val) => {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(val))
+      syncBackendWebhookConfig(val)
     },
     { deep: true }
   )

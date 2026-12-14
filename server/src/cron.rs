@@ -1,4 +1,4 @@
-use crate::{desk, memory, vault};
+use crate::{alerts, desk, memory, vault};
 use axum::{
     extract::{Path, Query},
     http::{HeaderMap, StatusCode},
@@ -27,6 +27,10 @@ pub struct CronJob {
     #[serde(default)]
     pub save_to_memory: bool,
     #[serde(default)]
+    pub notify_on_error: bool,
+    #[serde(default)]
+    pub notify_on_success: bool,
+    #[serde(default)]
     pub last_run_ms: u128,
     #[serde(default)]
     pub last_status: String,
@@ -42,6 +46,10 @@ pub struct CreateCronRequest {
     pub interval_minutes: u64,
     #[serde(default)]
     pub save_to_memory: bool,
+    #[serde(default)]
+    pub notify_on_error: bool,
+    #[serde(default)]
+    pub notify_on_success: bool,
 }
 
 static CRON_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -79,6 +87,14 @@ fn save_jobs(jobs: &[CronJob]) {
     }
     if let Ok(bytes) = serde_json::to_vec_pretty(jobs) {
         let _ = fs::write(path, bytes);
+    }
+}
+
+pub fn should_notify_cron(job: &CronJob, status: &str) -> bool {
+    if status == "ok" {
+        job.notify_on_success
+    } else {
+        job.notify_on_error
     }
 }
 
@@ -138,6 +154,33 @@ async fn execute_job(mut job: CronJob) -> CronJob {
             tags: vec!["cron".to_string()],
             force: true,
         });
+    }
+
+    if should_notify_cron(&job, &status_str) {
+        let cfg = alerts::load_alert_config();
+        if cfg.webhook_enabled && !cfg.webhook_url.trim().is_empty() {
+            let event = if status_str == "ok" {
+                "cron_ok"
+            } else {
+                "cron_error"
+            };
+            let title = format!("Scheduled Job '{}' ({status_str})", job.name);
+            let msg: String = if truncated.is_empty() {
+                format!("Command: {}", job.command)
+            } else {
+                truncated.chars().take(280).collect()
+            };
+            let _ = alerts::send_webhook(
+                &cfg.webhook_url,
+                &cfg.webhook_format,
+                event,
+                &title,
+                &msg,
+                "cron",
+                "local",
+            )
+            .await;
+        }
     }
     job
 }
@@ -209,6 +252,8 @@ pub async fn create_cron_handler(
         interval_minutes: req.interval_minutes.clamp(1, 10_080),
         enabled: true,
         save_to_memory: req.save_to_memory,
+        notify_on_error: req.notify_on_error,
+        notify_on_success: req.notify_on_success,
         last_run_ms: 0,
         last_status: "pending".to_string(),
         last_output: String::new(),
@@ -309,6 +354,8 @@ mod tests {
             interval_minutes: 1,
             enabled: true,
             save_to_memory: false,
+            notify_on_error: false,
+            notify_on_success: false,
             last_run_ms: 0,
             last_status: String::new(),
             last_output: String::new(),
@@ -327,11 +374,37 @@ mod tests {
             interval_minutes: 1,
             enabled: true,
             save_to_memory: false,
+            notify_on_error: false,
+            notify_on_success: false,
             last_run_ms: 0,
             last_status: String::new(),
             last_output: String::new(),
         };
         let ran_err = execute_job(err_job).await;
         assert_eq!(ran_err.last_status, "error");
+    }
+
+    #[test]
+    fn cron_job_notify_policy_matches_status() {
+        let mut job = CronJob {
+            id: "j1".to_string(),
+            name: "Check".to_string(),
+            command: "echo ok".to_string(),
+            cwd: "~".to_string(),
+            interval_minutes: 5,
+            enabled: true,
+            save_to_memory: false,
+            notify_on_error: true,
+            notify_on_success: false,
+            last_run_ms: 0,
+            last_status: String::new(),
+            last_output: String::new(),
+        };
+        assert!(!should_notify_cron(&job, "ok"));
+        assert!(should_notify_cron(&job, "error"));
+        assert!(should_notify_cron(&job, "timeout"));
+
+        job.notify_on_success = true;
+        assert!(should_notify_cron(&job, "ok"));
     }
 }

@@ -172,6 +172,8 @@ interface CronJob {
   interval_minutes: number
   enabled: boolean
   save_to_memory: boolean
+  notify_on_error?: boolean
+  notify_on_success?: boolean
   last_status: string
   last_output: string
 }
@@ -181,6 +183,8 @@ const cronCommand = ref('')
 const cronCwd = ref(wtCwd.value || '~')
 const cronInterval = ref(60)
 const cronSaveMemory = ref(true)
+const cronNotifyError = ref(true)
+const cronNotifySuccess = ref(false)
 
 async function loadCron() {
   try {
@@ -201,6 +205,8 @@ async function createCronJob() {
       cwd: cronCwd.value.trim() || '~',
       interval_minutes: cronInterval.value,
       save_to_memory: cronSaveMemory.value,
+      notify_on_error: cronNotifyError.value,
+      notify_on_success: cronNotifySuccess.value,
     }),
   })
   const data = await res.json()
@@ -459,11 +465,19 @@ onMounted(() => {
           <input v-model="cronCwd" type="text" placeholder="Working folder" class="px-2.5 py-1.5 rounded-md border border-border bg-background text-xs font-mono outline-none" />
           <input v-model.number="cronInterval" type="number" min="1" placeholder="Every (mins)" class="px-2.5 py-1.5 rounded-md border border-border bg-background text-xs outline-none" />
         </div>
-        <div class="flex items-center gap-2">
-          <input v-model="cronCommand" type="text" placeholder="Command (e.g. git pull && cargo test)" class="flex-1 px-2.5 py-1.5 rounded-md border border-border bg-background text-xs font-mono outline-none" />
+        <div class="flex flex-wrap items-center gap-2">
+          <input v-model="cronCommand" type="text" placeholder="Command (e.g. git pull && cargo test)" class="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-md border border-border bg-background text-xs font-mono outline-none" />
           <label class="flex items-center gap-1.5 text-[11px] shrink-0">
             <input type="checkbox" v-model="cronSaveMemory" class="accent-primary" />
             <span>Log to NioDB</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] shrink-0" title="Send configured webhook alert when this job fails or times out">
+            <input type="checkbox" v-model="cronNotifyError" class="accent-primary" />
+            <span>Alert on fail</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] shrink-0" title="Send configured webhook alert when this job succeeds">
+            <input type="checkbox" v-model="cronNotifySuccess" class="accent-primary" />
+            <span>Alert on ok</span>
           </label>
           <Button variant="default" size="sm" :disabled="!cronName.trim() || !cronCommand.trim()" @click="createCronJob">Add Job</Button>
         </div>
@@ -475,6 +489,9 @@ onMounted(() => {
               <div class="flex items-center gap-2 min-w-0">
                 <span class="font-medium truncate">{{ job.name }}</span>
                 <Badge variant="outline" class="text-[10px]">every {{ job.interval_minutes }}m</Badge>
+                <Badge v-if="job.notify_on_error || job.notify_on_success" variant="outline" class="text-[10px] border-amber-500/40 text-amber-500">
+                  {{ job.notify_on_success && job.notify_on_error ? 'Alert: All' : job.notify_on_success ? 'Alert: OK' : 'Alert: Fail' }}
+                </Badge>
                 <Badge :variant="job.last_status === 'ok' ? 'default' : 'secondary'" class="text-[10px]">{{ job.last_status }}</Badge>
               </div>
               <div class="flex items-center gap-1 shrink-0">
