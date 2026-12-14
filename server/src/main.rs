@@ -255,6 +255,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .post(worktree::create_worktree_handler)
                 .delete(worktree::remove_worktree_handler),
         )
+        .route("/api/git/diff", get(worktree::git_diff_handler))
+        .route("/api/git/stage", post(worktree::git_stage_handler))
+        .route(
+            "/api/git/apply-hunk",
+            post(worktree::git_apply_hunk_handler),
+        )
         .route(
             "/api/cron",
             get(cron::list_cron_handler).post(cron::create_cron_handler),

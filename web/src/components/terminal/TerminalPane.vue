@@ -20,6 +20,7 @@ import AppModal from '../ui/AppModal.vue'
 const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue'))
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
 import PanePreviewDrawer, { type PreviewTarget } from './PanePreviewDrawer.vue'
+import DiffReviewModal from './DiffReviewModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, ClipboardCopyIcon, ClipboardPasteIcon, CodeIcon } from '@hugeicons/core-free-icons'
 
@@ -187,6 +188,7 @@ const uploadingFile = ref(false)
 const showBlocksView = ref(false)
 const commandBlocks = ref<CommandBlock[]>([])
 const showShareModal = ref(false)
+const showDiffModal = ref(false)
 const shareReadOnly = ref(true)
 const shareTtlMinutes = ref(60)
 const activeShares = ref<Array<{ share_id: string; token: string; read_only: boolean; expires_at_ms: number }>>([])
@@ -1670,6 +1672,15 @@ async function pasteLatestFromDeskClipboard() {
           <span>Editor</span>
         </button>
 
+        <button
+          type="button"
+          @click.stop="showDiffModal = true"
+          title="Review Git Diff &amp; Hunks"
+          class="inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
+        >
+          <span>Diff</span>
+        </button>
+
         <div ref="deskMenuRoot" class="relative shrink-0">
           <button
             type="button"
@@ -1856,5 +1867,13 @@ async function pasteLatestFromDeskClipboard() {
         <Button variant="default" size="sm" @click="showShareModal = false">Done</Button>
       </template>
     </AppModal>
+
+    <DiffReviewModal
+      v-if="showDiffModal"
+      :cwd="pane.cwd || '~'"
+      :desk-id="activeDeskId"
+      @close="showDiffModal = false"
+      @openEditor="(p, line) => { showDiffModal = false; editorInitialFile = p; editorInitialLine = line; showCodeEditorModal = true }"
+    />
   </div>
 </template>

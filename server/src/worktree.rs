@@ -7,7 +7,11 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{path::PathBuf, process::Command};
+use std::{
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct WorktreeInfo {
@@ -195,6 +199,361 @@ pub async fn remove_worktree_handler(
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct DiffLine {
+    pub kind: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DiffHunk {
+    pub header: String,
+    pub new_start: usize,
+    pub patch: String,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DiffFile {
+    pub path: String,
+    pub status: String,
+    pub staged: bool,
+    pub additions: usize,
+    pub deletions: usize,
+    pub hunks: Vec<DiffHunk>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitStageRequest {
+    pub cwd: String,
+    pub path: String,
+    #[serde(default)]
+    pub unstage: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitApplyHunkRequest {
+    pub cwd: String,
+    pub patch: String,
+    pub mode: String, // "stage" | "unstage" | "revert"
+}
+
+fn parse_hunk_new_start(header: &str) -> usize {
+    // @@ -old,count +new,count @@
+    let Some(plus_part) = header.split('+').nth(1) else {
+        return 1;
+    };
+    let num_str = plus_part.split([',', ' ']).next().unwrap_or("1");
+    num_str.parse::<usize>().unwrap_or(1).max(1)
+}
+
+pub fn parse_unified_diff(raw: &str, staged: bool) -> Vec<DiffFile> {
+    let mut files: Vec<DiffFile> = Vec::new();
+    let mut cur_file: Option<DiffFile> = None;
+    let mut cur_hunk: Option<DiffHunk> = None;
+    let mut cur_hunk_raw: Vec<String> = Vec::new();
+    let mut old_header = String::new();
+    let mut new_header = String::new();
+
+    let flush_hunk = |file: &mut Option<DiffFile>,
+                      hunk: &mut Option<DiffHunk>,
+                      hunk_raw: &mut Vec<String>,
+                      old_h: &str,
+                      new_h: &str| {
+        if let (Some(f), Some(mut h)) = (file.as_mut(), hunk.take()) {
+            let mut patch = String::new();
+            patch.push_str(old_h);
+            patch.push('\n');
+            patch.push_str(new_h);
+            patch.push('\n');
+            for l in hunk_raw.drain(..) {
+                patch.push_str(&l);
+                patch.push('\n');
+            }
+            h.patch = patch;
+            f.hunks.push(h);
+        } else {
+            hunk_raw.clear();
+        }
+    };
+
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            flush_hunk(
+                &mut cur_file,
+                &mut cur_hunk,
+                &mut cur_hunk_raw,
+                &old_header,
+                &new_header,
+            );
+            if let Some(f) = cur_file.take() {
+                files.push(f);
+            }
+            let path = rest.split(" b/").nth(1).unwrap_or(rest).trim().to_string();
+            old_header = format!("--- a/{path}");
+            new_header = format!("+++ b/{path}");
+            cur_file = Some(DiffFile {
+                path,
+                status: "M".to_string(),
+                staged,
+                additions: 0,
+                deletions: 0,
+                hunks: Vec::new(),
+            });
+            continue;
+        }
+        if line.starts_with("--- ") {
+            old_header = line.to_string();
+            continue;
+        }
+        if line.starts_with("+++ ") {
+            new_header = line.to_string();
+            if let Some(p) = line.strip_prefix("+++ b/") {
+                if let Some(f) = cur_file.as_mut() {
+                    f.path = p.to_string();
+                }
+            }
+            continue;
+        }
+        if line.starts_with("new file mode") {
+            if let Some(f) = cur_file.as_mut() {
+                f.status = "A".to_string();
+            }
+            continue;
+        }
+        if line.starts_with("deleted file mode") {
+            if let Some(f) = cur_file.as_mut() {
+                f.status = "D".to_string();
+            }
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            flush_hunk(
+                &mut cur_file,
+                &mut cur_hunk,
+                &mut cur_hunk_raw,
+                &old_header,
+                &new_header,
+            );
+            cur_hunk_raw.push(line.to_string());
+            cur_hunk = Some(DiffHunk {
+                header: line.to_string(),
+                new_start: parse_hunk_new_start(line),
+                patch: String::new(),
+                lines: Vec::new(),
+            });
+            continue;
+        }
+        if let Some(h) = cur_hunk.as_mut() {
+            if line.starts_with('+')
+                || line.starts_with('-')
+                || line.starts_with(' ')
+                || line.starts_with('\\')
+            {
+                cur_hunk_raw.push(line.to_string());
+                if let Some(added) = line.strip_prefix('+') {
+                    if let Some(f) = cur_file.as_mut() {
+                        f.additions += 1;
+                    }
+                    h.lines.push(DiffLine {
+                        kind: "add".to_string(),
+                        text: added.to_string(),
+                    });
+                } else if let Some(deleted) = line.strip_prefix('-') {
+                    if let Some(f) = cur_file.as_mut() {
+                        f.deletions += 1;
+                    }
+                    h.lines.push(DiffLine {
+                        kind: "del".to_string(),
+                        text: deleted.to_string(),
+                    });
+                } else if let Some(ctx) = line.strip_prefix(' ') {
+                    h.lines.push(DiffLine {
+                        kind: "ctx".to_string(),
+                        text: ctx.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    flush_hunk(
+        &mut cur_file,
+        &mut cur_hunk,
+        &mut cur_hunk_raw,
+        &old_header,
+        &new_header,
+    );
+    if let Some(f) = cur_file.take() {
+        files.push(f);
+    }
+    files
+}
+
+pub async fn git_diff_handler(
+    headers: HeaderMap,
+    Query(query): Query<WorktreeListQuery>,
+) -> Response {
+    let token_q = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&token_q)) {
+        return desk::unauthorized_response();
+    }
+    let cwd = query.cwd.trim();
+    if !PathBuf::from(cwd).is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Working directory does not exist" })),
+        )
+            .into_response();
+    }
+
+    let unstaged_out = Command::new("git")
+        .args(["diff", "--no-color"])
+        .current_dir(cwd)
+        .output();
+    let staged_out = Command::new("git")
+        .args(["diff", "--cached", "--no-color"])
+        .current_dir(cwd)
+        .output();
+    let status_out = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(cwd)
+        .output();
+
+    let mut files = Vec::new();
+    if let Ok(res) = unstaged_out {
+        if !res.status.success() {
+            return Json(json!({
+                "ok": false,
+                "error": String::from_utf8_lossy(&res.stderr).trim().to_string(),
+            }))
+            .into_response();
+        }
+        files.extend(parse_unified_diff(
+            &String::from_utf8_lossy(&res.stdout),
+            false,
+        ));
+    }
+    if let Ok(res) = staged_out {
+        if res.status.success() {
+            files.extend(parse_unified_diff(
+                &String::from_utf8_lossy(&res.stdout),
+                true,
+            ));
+        }
+    }
+    if let Ok(res) = status_out {
+        if res.status.success() {
+            for line in String::from_utf8_lossy(&res.stdout).lines() {
+                if let Some(untracked) = line.strip_prefix("?? ") {
+                    let p = untracked.trim().to_string();
+                    files.push(DiffFile {
+                        path: p,
+                        status: "??".to_string(),
+                        staged: false,
+                        additions: 0,
+                        deletions: 0,
+                        hunks: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    Json(json!({ "ok": true, "files": files })).into_response()
+}
+
+pub async fn git_stage_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitStageRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let args = if req.unstage {
+        vec!["reset", "HEAD", "--", req.path.trim()]
+    } else {
+        vec!["add", "--", req.path.trim()]
+    };
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(req.cwd.trim())
+        .output();
+    match out {
+        Ok(res) if res.status.success() => Json(json!({ "ok": true })).into_response(),
+        Ok(res) => Json(json!({
+            "ok": false,
+            "error": String::from_utf8_lossy(&res.stderr).trim().to_string(),
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git error: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_apply_hunk_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitApplyHunkRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let args: Vec<&str> = match req.mode.as_str() {
+        "stage" => vec!["apply", "--cached", "--unidiff-zero", "-"],
+        "unstage" => vec!["apply", "--cached", "-R", "--unidiff-zero", "-"],
+        "revert" => vec!["apply", "-R", "--unidiff-zero", "-"],
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "Invalid hunk mode" })),
+            )
+                .into_response()
+        }
+    };
+
+    let mut child = match Command::new("git")
+        .args(args)
+        .current_dir(req.cwd.trim())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": format!("git spawn error: {e}") })),
+            )
+                .into_response()
+        }
+    };
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(req.patch.as_bytes());
+    }
+    match child.wait_with_output() {
+        Ok(res) if res.status.success() => Json(json!({ "ok": true })).into_response(),
+        Ok(res) => Json(json!({
+            "ok": false,
+            "error": String::from_utf8_lossy(&res.stderr).trim().to_string(),
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git apply error: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +565,18 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].branch, "main");
         assert_eq!(list[1].branch, "feat/test");
+    }
+
+    #[test]
+    fn parse_unified_diff_extracts_hunks_and_counts() {
+        let sample = "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n";
+        let files = parse_unified_diff(sample, false);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "src/app.ts");
+        assert_eq!(files[0].additions, 2);
+        assert_eq!(files[0].deletions, 1);
+        assert_eq!(files[0].hunks.len(), 1);
+        assert_eq!(files[0].hunks[0].new_start, 1);
+        assert!(files[0].hunks[0].patch.contains("+++ b/src/app.ts"));
     }
 }
