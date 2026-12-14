@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, watch, computed, nextTick, defineAsyncComponent } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -13,7 +13,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
-import CodeEditorModal from './CodeEditorModal.vue'
+const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue'))
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, CodeIcon } from '@hugeicons/core-free-icons'

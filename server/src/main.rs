@@ -1,5 +1,6 @@
 mod cron;
 mod desk;
+mod doctor;
 mod files;
 mod handoff;
 mod memory;
@@ -62,6 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "    --host, -H <host>  Host to bind to (default 0.0.0.0 or HOST env)\n",
                 "    --token <secret>   Require bearer/query token auth (or NIOCM_TOKEN env)\n",
                 "    --pair             Print Multi-Desk pairing URL & token and exit\n",
+                "    --doctor           Run environment & subsystem diagnostics and exit\n",
                 "    --version, -V      Print version and exit\n",
                 "    --help, -h         Print this help\n\n",
                 "ENVIRONMENT:\n",
@@ -82,6 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
     let mut token = std::env::var("NIOCM_TOKEN").ok();
     let mut pair_mode = false;
+    let mut doctor_mode = false;
 
     // CLI flags override
     let mut i = 0;
@@ -110,6 +113,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--pair" => {
                 pair_mode = true;
             }
+            "--doctor" => {
+                doctor_mode = true;
+            }
             _ => {}
         }
         i += 1;
@@ -118,6 +124,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if pair_mode {
         desk::print_pair_info(port, token);
         return Ok(());
+    }
+
+    if doctor_mode {
+        let code = doctor::print_doctor_report(token.as_deref());
+        std::process::exit(code);
     }
 
     tracing_subscriber::fmt()
@@ -179,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))
         .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
+        .route("/api/diagnostics", get(doctor::diagnostics_handler))
         .route(
             "/api/vault",
             get(vault::list_vault_handler).post(vault::save_vault_handler),

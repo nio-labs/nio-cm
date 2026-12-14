@@ -41,6 +41,31 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vue-vendor': ['vue', 'pinia', '@vueuse/core'],
+          'xterm-vendor': [
+            '@xterm/xterm',
+            '@xterm/addon-fit',
+            '@xterm/addon-search',
+            '@xterm/addon-unicode11',
+            '@xterm/addon-web-links',
+          ],
+          'codemirror-vendor': [
+            'codemirror',
+            '@codemirror/language',
+            '@codemirror/language-data',
+            '@codemirror/state',
+            '@codemirror/view',
+            '@lezer/highlight',
+            '@replit/codemirror-minimap',
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5174,
     proxy: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useGridStore, MAX_PANES } from '../../stores/gridStore'
 import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
@@ -8,10 +8,10 @@ import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
-import DeskMemoryModal from '../terminal/DeskMemoryModal.vue'
-import SharedStorageModal from '../terminal/SharedStorageModal.vue'
-import DeskToolsModal from '../terminal/DeskToolsModal.vue'
-import CommandPaletteModal from '../terminal/CommandPaletteModal.vue'
+const DeskMemoryModal = defineAsyncComponent(() => import('../terminal/DeskMemoryModal.vue'))
+const SharedStorageModal = defineAsyncComponent(() => import('../terminal/SharedStorageModal.vue'))
+const DeskToolsModal = defineAsyncComponent(() => import('../terminal/DeskToolsModal.vue'))
+const CommandPaletteModal = defineAsyncComponent(() => import('../terminal/CommandPaletteModal.vue'))
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
 
@@ -121,6 +121,41 @@ async function startEdit() {
   await nextTick()
   sessionInput.value?.focus()
   sessionInput.value?.select()
+}
+
+interface DiagnosticCheck {
+  name: string
+  status: 'ok' | 'warn' | 'error'
+  detail: string
+}
+
+interface DiagnosticsReport {
+  ok: boolean
+  version: string
+  os: string
+  arch: string
+  checks: DiagnosticCheck[]
+}
+
+const diagnosticsLoading = ref(false)
+const diagnosticsError = ref('')
+const diagnosticsReport = ref<DiagnosticsReport | null>(null)
+
+async function runDiagnostics() {
+  diagnosticsLoading.value = true
+  diagnosticsError.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/diagnostics'))
+    const data = await res.json()
+    if (!res.ok || !data?.ok || !data?.report) {
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    }
+    diagnosticsReport.value = data.report as DiagnosticsReport
+  } catch (err: any) {
+    diagnosticsError.value = err?.message || 'Failed to run diagnostics'
+  } finally {
+    diagnosticsLoading.value = false
+  }
 }
 
 function saveEdit() {
@@ -465,6 +500,36 @@ function saveEdit() {
                   <Button variant="outline" size="sm" @click="openTools('worktrees')">Git Worktrees</Button>
                   <Button variant="outline" size="sm" @click="openTools('vault')">.env Vault</Button>
                   <Button variant="outline" size="sm" @click="openTools('cron')">Scheduled Jobs</Button>
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Desk Diagnostics</p>
+                    <p class="text-[11px] text-muted-foreground">Check PTY allocation, detected agents, Git, storage, auth, and Tailscale.</p>
+                  </div>
+                  <Button variant="outline" size="sm" :disabled="diagnosticsLoading" @click="runDiagnostics">
+                    {{ diagnosticsLoading ? 'Checking...' : 'Run Check' }}
+                  </Button>
+                </div>
+                <div v-if="diagnosticsError" class="text-[11px] text-destructive">{{ diagnosticsError }}</div>
+                <div v-if="diagnosticsReport" class="space-y-1.5 pt-1">
+                  <div
+                    v-for="check in diagnosticsReport.checks"
+                    :key="check.name"
+                    class="flex items-center justify-between gap-2 text-[11px] rounded px-2 py-1 bg-background/70 border border-border/50"
+                  >
+                    <span class="font-mono font-medium text-foreground">{{ check.name }}</span>
+                    <span class="truncate text-muted-foreground flex-1 text-right">{{ check.detail }}</span>
+                    <Badge
+                      variant="outline"
+                      class="text-[9px] px-1.5 py-0 h-4 shrink-0 uppercase"
+                      :class="check.status === 'ok' ? 'text-emerald-500 border-emerald-500/40' : check.status === 'warn' ? 'text-amber-500 border-amber-500/40' : 'text-destructive border-destructive/40'"
+                    >
+                      {{ check.status }}
+                    </Badge>
+                  </div>
                 </div>
               </div>
             </div>
