@@ -24,7 +24,7 @@ const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/Layou
 const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRulesModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
+import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
 const gridStore = useGridStore()
@@ -376,7 +376,7 @@ function saveEdit() {
         title="Cross-Desk Clipboard"
         class="h-7 w-7 text-muted-foreground hover:text-foreground"
       >
-        <HugeiconsIcon :icon="Copy01Icon" class="w-3.5 h-3.5" />
+        <HugeiconsIcon :icon="ClipboardIcon" class="w-3.5 h-3.5" />
       </Button>
 
       <!-- Settings Dialog Button -->
