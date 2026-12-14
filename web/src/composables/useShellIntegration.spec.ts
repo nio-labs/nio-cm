@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { detectQuickReplies, detectSecretAssignment, parseShellSequences } from './useShellIntegration'
+import {
+  detectQuickReplies,
+  detectSecretAssignment,
+  findFileLineMatches,
+  parseShellSequences,
+} from './useShellIntegration'
 
 describe('parseShellSequences', () => {
   it('parses OSC 133 prompt, command, and exit code sequences', () => {
@@ -50,5 +55,19 @@ describe('detectSecretAssignment', () => {
     expect(gh?.value).toBe('ghp_1234567890abcdef1234')
 
     expect(detectSecretAssignment('API_KEY=[REDACTED]')).toBeNull()
+  })
+})
+
+describe('findFileLineMatches', () => {
+  it('extracts file:line and file:line:col stack-trace locations', () => {
+    const hits = findFileLineMatches('  --> server/src/main.rs:42:10 and web/src/App.vue:18')
+    expect(hits.map((h) => ({ path: h.path, line: h.line, col: h.col }))).toEqual([
+      { path: 'server/src/main.rs', line: 42, col: 10 },
+      { path: 'web/src/App.vue', line: 18, col: undefined },
+    ])
+  })
+
+  it('ignores URLs and plain timestamps', () => {
+    expect(findFileLineMatches('Listening on http://127.0.0.1:1422 at 15:11:31')).toEqual([])
   })
 })

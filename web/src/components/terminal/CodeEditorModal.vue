@@ -18,6 +18,8 @@ import { useSettingsStore } from '../../stores/settingsStore'
 const props = defineProps<{
   initialDir: string
   deskId?: string
+  initialFile?: string
+  initialLine?: number
 }>()
 
 const emit = defineEmits<{
@@ -203,8 +205,12 @@ function selectDir(dir: string) {
   fetchEntries(joinPath(pickerDir.value, dir))
 }
 
-async function openFile(fileName: string) {
-  const fullPath = joinPath(pickerDir.value, fileName)
+async function openFile(fileName: string, targetLine?: number) {
+  const isAbs =
+    fileName.startsWith('/') ||
+    fileName.startsWith('~') ||
+    /^[A-Za-z]:[\\/]/.test(fileName)
+  const fullPath = isAbs ? fileName : joinPath(pickerDir.value, fileName)
   pickerLoading.value = true
   pickerError.value = ''
   try {
@@ -217,6 +223,15 @@ async function openFile(fileName: string) {
     mode.value = 'editor'
     await nextTick()
     await mountOrUpdateEditor()
+    if (editorView && targetLine && targetLine >= 1) {
+      const clamped = Math.min(targetLine, editorView.state.doc.lines)
+      const lineInfo = editorView.state.doc.line(clamped)
+      editorView.dispatch({
+        selection: { anchor: lineInfo.from },
+        effects: EditorView.scrollIntoView(lineInfo.from, { y: 'center' }),
+      })
+      editorView.focus()
+    }
   } catch (e: any) {
     pickerError.value = String(e)
   } finally {
@@ -371,7 +386,11 @@ function onGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  fetchEntries(pickerDir.value)
+  if (props.initialFile) {
+    void openFile(props.initialFile, props.initialLine)
+  } else {
+    fetchEntries(pickerDir.value)
+  }
   window.addEventListener('keydown', onGlobalKeydown)
 })
 

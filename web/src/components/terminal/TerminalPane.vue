@@ -10,7 +10,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
-import { detectQuickReplies, detectSecretAssignment, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
+import { detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -361,6 +361,8 @@ const isZoomed = computed(() => gridStore.zoomedPaneId === props.pane.id)
 
 const showCwdModal = ref(false)
 const showCodeEditorModal = ref(false)
+const editorInitialFile = ref<string | undefined>(undefined)
+const editorInitialLine = ref<number | undefined>(undefined)
 const showPaneMenu = ref(false)
 const showAgentMenu = ref(false)
 const showContinueMenu = ref(false)
@@ -688,6 +690,29 @@ onMounted(async () => {
       return false
     }
     return true
+  })
+
+  term.registerLinkProvider({
+    provideLinks(bufferLineNumber, callback) {
+      if (!term) return callback(undefined)
+      const lineText = term.buffer.active.getLine(bufferLineNumber - 1)?.translateToString(true) ?? ''
+      const hits = findFileLineMatches(lineText)
+      if (hits.length === 0) return callback(undefined)
+      callback(
+        hits.map((h) => ({
+          range: {
+            start: { x: h.startIndex + 1, y: bufferLineNumber },
+            end: { x: h.endIndex, y: bufferLineNumber },
+          },
+          text: h.raw,
+          activate: () => {
+            editorInitialFile.value = h.path
+            editorInitialLine.value = h.line
+            showCodeEditorModal.value = true
+          },
+        }))
+      )
+    },
   })
 
   // Watch for theme and font changes and update terminal in real-time
@@ -1451,7 +1476,7 @@ async function pasteLatestFromDeskClipboard() {
 
         <button
           type="button"
-          @click.stop="showCodeEditorModal = true"
+          @click.stop="editorInitialFile = undefined; editorInitialLine = undefined; showCodeEditorModal = true"
           title="Open Code Editor"
           class="inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
         >
@@ -1588,7 +1613,9 @@ async function pasteLatestFromDeskClipboard() {
       v-if="showCodeEditorModal"
       :initial-dir="pane.cwd || '~'"
       :desk-id="activeDeskId"
-      @close="showCodeEditorModal = false"
+      :initial-file="editorInitialFile"
+      :initial-line="editorInitialLine"
+      @close="showCodeEditorModal = false; editorInitialFile = undefined; editorInitialLine = undefined"
     />
 
     <AppModal

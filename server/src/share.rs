@@ -71,8 +71,7 @@ fn prune_expired(map: &mut HashMap<String, ShareGrant>, now: u128) {
 
 pub fn create_share(req: CreateShareRequest) -> ShareGrant {
     let now = now_ms();
-    let seq = (now % 100_000) as u64;
-    let share_id = format!("shr_{now}_{seq:05}");
+    let share_id = format!("shr_{now}_{}", &desk::random_hex_16()[..6]);
     let token = format!("shr_tok_{}", desk::random_hex_16());
     let ttl_mins = req.ttl_minutes.unwrap_or(60).clamp(1, 1440);
     let expires_at_ms = now + (ttl_mins as u128) * 60_000;

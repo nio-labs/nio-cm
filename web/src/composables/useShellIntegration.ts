@@ -142,3 +142,48 @@ export function detectSecretAssignment(text: string): DetectedSecret | null {
 
   return null
 }
+
+export interface FileLineMatch {
+  raw: string
+  path: string
+  line: number
+  col?: number
+  startIndex: number
+  endIndex: number
+}
+
+const FILE_LINE_RE =
+  /(?:^|[\s([{"'`])((?:~\/|\/|\.\.?\/|[A-Za-z]:[\\/])?(?:[A-Za-z0-9_.\-]+[\\/])*[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,8}):(\d{1,6})(?::(\d{1,5}))?(?=$|[\s)\]}"'`,;])/g
+
+export function findFileLineMatches(lineText: string): FileLineMatch[] {
+  if (!lineText || !lineText.includes(':')) return []
+  const matches: FileLineMatch[] = []
+  FILE_LINE_RE.lastIndex = 0
+
+  let m: RegExpExecArray | null
+  while ((m = FILE_LINE_RE.exec(lineText)) !== null) {
+    const full = m[0]
+    const path = m[1]
+    const lineNum = Number.parseInt(m[2], 10)
+    const colNum = m[3] ? Number.parseInt(m[3], 10) : undefined
+    if (!Number.isFinite(lineNum) || lineNum < 1) continue
+
+    const pathOffset = full.indexOf(path)
+    const startIndex = m.index + pathOffset
+    const raw = m[3] ? `${path}:${m[2]}:${m[3]}` : `${path}:${m[2]}`
+
+    // Skip URLs like https://host:443 or ws://...
+    const prefixCheck = lineText.slice(Math.max(0, startIndex - 8), startIndex)
+    if (/https?:\/\/$|wss?:\/\/$/i.test(prefixCheck)) continue
+
+    matches.push({
+      raw,
+      path,
+      line: lineNum,
+      col: Number.isFinite(colNum) ? colNum : undefined,
+      startIndex,
+      endIndex: startIndex + raw.length,
+    })
+  }
+  return matches
+}
