@@ -626,6 +626,15 @@ onMounted(async () => {
   fitAddon.fit()
   const initialFontsReady = document.fonts.ready.then(fitTerminalAndNotifyPty)
 
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type === 'keydown' && ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.key.toLowerCase() === 's') {
+      ev.preventDefault()
+      void sendContextToAgent()
+      return false
+    }
+    return true
+  })
+
   // Watch for theme and font changes and update terminal in real-time
   watch(
     () => [
@@ -919,6 +928,61 @@ function sendMobileKey(seq: string) {
   ws.sendCommand('pty_write', { sessionId: props.pane.sessionId, data: seq }, activeDeskId.value).catch(() => {})
   term?.focus()
 }
+
+function collectPaneContext(): string {
+  if (term?.hasSelection()) {
+    const sel = term.getSelection().trim()
+    if (sel) return sel.slice(-2000)
+  }
+  const failed = [...commandBlocks.value].reverse().find((b) => b.status === 'error')
+  const latest = failed || commandBlocks.value[commandBlocks.value.length - 1]
+  if (latest) {
+    const exitPart = latest.exitCode !== undefined ? ` (exit ${latest.exitCode})` : ''
+    return `Command: ${latest.command}${exitPart}\n${(latest.output || '').slice(-1500)}`.trim()
+  }
+  if (!term) return ''
+  const buf = term.buffer.active
+  const start = Math.max(0, buf.baseY + buf.cursorY - 29)
+  const lines: string[] = []
+  for (let i = start; i <= buf.baseY + buf.cursorY; i++) {
+    const line = buf.getLine(i)?.translateToString(true) ?? ''
+    if (line.trim()) lines.push(line)
+  }
+  return lines.join('\n').slice(-2000)
+}
+
+async function sendContextToAgent() {
+  showPaneMenu.value = false
+  const context = collectPaneContext()
+  if (!context) return
+  const prompt = `Context from Pane #${props.pane.sequenceId || 1} (${props.pane.cwd || '~'}):\n${context}\n\nPlease inspect and help with this.`
+
+  const existingAgent = gridStore.activePanes.find(
+    (p) => p.id !== props.pane.id && settingsStore.isAgentCommand(p.shell)
+  )
+  if (existingAgent) {
+    try {
+      await ws.sendCommand(
+        'pty_write',
+        { sessionId: existingAgent.sessionId, data: `${prompt}\r` },
+        existingAgent.deskId || 'local'
+      )
+      gridStore.setFocused(existingAgent.id)
+      return
+    } catch (_) {}
+  }
+
+  const spawned = gridStore.addAgentPane(undefined, props.pane.cwd, activeDeskId.value)
+  if (spawned) {
+    setTimeout(() => {
+      ws.sendCommand(
+        'pty_write',
+        { sessionId: spawned.sessionId, data: `${prompt}\r` },
+        spawned.deskId || 'local'
+      ).catch(() => {})
+    }, 1500)
+  }
+}
 </script>
 
 <template>
@@ -1048,6 +1112,14 @@ function sendMobileKey(seq: string) {
               <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
               Share live link
             </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="sendContextToAgent"
+            >
+              <HugeiconsIcon :icon="Robot01Icon" class="h-3.5 w-3.5 text-primary" />
+              Send to Agent (Alt+S)
+            </button>
           </div>
         </div>
 
@@ -1122,8 +1194,16 @@ function sendMobileKey(seq: string) {
       </button>
       <button
         type="button"
+        @click.stop="sendContextToAgent"
+        title="Send pane context to AI Agent"
+        class="ml-auto px-2 py-1 rounded border border-primary/40 bg-primary/10 text-primary text-[11px] font-medium shrink-0"
+      >
+        → AI
+      </button>
+      <button
+        type="button"
         @click.stop="showBlocksView = !showBlocksView"
-        class="ml-auto px-2 py-1 rounded border border-border/70 text-[11px] font-medium shrink-0"
+        class="px-2 py-1 rounded border border-border/70 text-[11px] font-medium shrink-0"
         :class="showBlocksView ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-muted-foreground'"
       >
         Blocks

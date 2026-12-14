@@ -91,7 +91,8 @@ async function saveToMemory(block: CommandBlock) {
 
 async function askAiAboutBlock(block: CommandBlock) {
   const agentPane = gridStore.activePanes.find((p) => settingsStore.isAgentCommand(p.shell))
-  const prompt = `Explain and help fix this command output from ${block.cwd}:\nCommand: ${block.command}\nOutput:\n${(block.output || '').slice(-1200)}`
+  const exitLine = block.exitCode !== undefined ? `\nExit Code: ${block.exitCode}` : ''
+  const prompt = `Explain and help fix this command output from ${block.cwd}:\nCommand: ${block.command}${exitLine}\nOutput:\n${(block.output || '').slice(-1200)}`
 
   if (agentPane) {
     try {
@@ -208,8 +209,13 @@ async function askAiAboutBlock(block: CommandBlock) {
           <Button variant="ghost" size="sm" class="h-6 text-[10px]" @click="saveToMemory(block)">
             {{ savedId === block.id ? 'Saved to NioDB!' : 'Save to Memory' }}
           </Button>
-          <Button variant="ghost" size="sm" class="h-6 text-[10px]" @click="askAiAboutBlock(block)">
-            Ask AI
+          <Button
+            :variant="block.status === 'error' ? 'default' : 'ghost'"
+            size="sm"
+            class="h-6 text-[10px]"
+            @click="askAiAboutBlock(block)"
+          >
+            {{ block.status === 'error' ? 'Fix with AI' : 'Ask AI' }}
           </Button>
           <div class="relative">
             <Button
