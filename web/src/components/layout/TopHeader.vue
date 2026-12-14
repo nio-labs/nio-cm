@@ -5,6 +5,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useGridStore, MAX_PANES } from '../../stores/gridStore'
 import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
 import { useDeskStore } from '../../stores/deskStore'
+import { useQueueStore } from '../../stores/queueStore'
 import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
@@ -14,6 +15,7 @@ const SharedStorageModal = defineAsyncComponent(() => import('../terminal/Shared
 const DeskToolsModal = defineAsyncComponent(() => import('../terminal/DeskToolsModal.vue'))
 const CommandPaletteModal = defineAsyncComponent(() => import('../terminal/CommandPaletteModal.vue'))
 const DeskClipboardModal = defineAsyncComponent(() => import('../terminal/DeskClipboardModal.vue'))
+const TaskQueueModal = defineAsyncComponent(() => import('../terminal/TaskQueueModal.vue'))
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon } from '@hugeicons/core-free-icons'
 
@@ -21,6 +23,7 @@ const sessionStore = useSessionStore()
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
 const deskStore = useDeskStore()
+const queueStore = useQueueStore()
 const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdate } = usePwa()
 
 const isEditingSession = ref(false)
@@ -30,6 +33,7 @@ const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
 const showStorageModal = ref(false)
 const showClipboardModal = ref(false)
+const showQueueModal = ref(false)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
 const showCommandPalette = ref(false)
@@ -280,6 +284,23 @@ function saveEdit() {
         <span>Shell</span>
       </Button>
 
+
+      <!-- Auto-Dispatch Queue -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showQueueModal = !showQueueModal"
+        title="Auto-Dispatch Prompt Queue"
+        class="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+      >
+        <span>Queue</span>
+        <span
+          v-if="queueStore.queuedCount > 0"
+          class="rounded-full bg-primary px-1.5 py-0 text-[10px] font-medium text-primary-foreground tabular-nums"
+        >
+          {{ queueStore.queuedCount }}
+        </span>
+      </Button>
 
       <!-- Cross-Desk Clipboard -->
       <Button
@@ -655,6 +676,8 @@ function saveEdit() {
 
     <DeskClipboardModal v-if="showClipboardModal" @close="showClipboardModal = false" />
 
+    <TaskQueueModal v-if="showQueueModal" @close="showQueueModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -667,6 +690,7 @@ function saveEdit() {
       @openMemory="showMemoryModal = true"
       @openStorage="showStorageModal = true"
       @openClipboard="showClipboardModal = true"
+      @openQueue="showQueueModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />

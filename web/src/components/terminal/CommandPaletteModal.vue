@@ -21,6 +21,7 @@ const emit = defineEmits<{
   (e: 'openMemory'): void
   (e: 'openStorage'): void
   (e: 'openClipboard'): void
+  (e: 'openQueue'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -177,6 +178,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Cross-Desk Clipboard',
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
+    },
+    {
+      id: 'act-queue',
+      category: 'Action',
+      title: 'Open Auto-Dispatch Prompt Queue',
+      subtitle: 'Queue prompts and route to idle agent panes by Desk resources',
+      run: () => emit('openQueue'),
     },
     {
       id: 'act-worktrees',

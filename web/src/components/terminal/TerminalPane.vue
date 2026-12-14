@@ -9,6 +9,7 @@ import type { TerminalPane } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useQueueStore } from '../../stores/queueStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
@@ -27,6 +28,7 @@ const props = defineProps<{
 const gridStore = useGridStore()
 const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
+const queueStore = useQueueStore()
 const ws = useWebSocket()
 const activeDeskId = computed(() => props.pane.deskId || 'local')
 const activeDeskRole = computed(() => inferDeskRole(deskStore.getDesk(activeDeskId.value)))
@@ -794,6 +796,14 @@ onMounted(async () => {
     if (!starting) focusIfActive()
   })
 
+  watch(
+    paneStatus,
+    (st) => {
+      queueStore.setPaneStatus(props.pane.id, st)
+    },
+    { immediate: true }
+  )
+
   watch(isFocused, (focused) => {
     if (focused) focusIfActive()
   })
@@ -987,6 +997,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  queueStore.removePaneStatus(props.pane.id)
   window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
   if (statusTimer) clearTimeout(statusTimer)
   if (pendingWriteRaf !== null) {
