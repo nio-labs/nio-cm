@@ -4,6 +4,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import type { DeskRole } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
+import { useTunnelStore } from '../../stores/tunnelStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
@@ -14,29 +15,19 @@ import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelL
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
 const gridStore = useGridStore()
+const tunnelStore = useTunnelStore()
 const ws = useWebSocket()
 
 const showAddDeskModal = ref(false)
 const detailDeskId = ref<string | null>(null)
 const detailDesk = computed(() => (detailDeskId.value ? deskStore.getDesk(detailDeskId.value) : null))
 
-interface PortForwardItem {
-  id: string
-  desk_id: string
-  remote_port: number
-  local_port: number
-}
-const portForwards = ref<PortForwardItem[]>([])
 const fwdRemotePort = ref<number>(3000)
 const fwdLocalPort = ref<number>(3000)
 const fwdError = ref('')
 
 async function refreshPortForwards() {
-  if (!ws.isConnected('local').value) return
-  try {
-    const res = await ws.sendCommand('port_forward_list', {}, 'local')
-    portForwards.value = res?.forwards || []
-  } catch (_) {}
+  await tunnelStore.refreshForwards()
 }
 
 watch(detailDeskId, (id) => {
@@ -48,25 +39,20 @@ watch(detailDeskId, (id) => {
 
 const deskForwards = computed(() => {
   if (!detailDesk.value) return []
-  return portForwards.value.filter((f) => f.desk_id === detailDesk.value!.id)
+  return tunnelStore.forwardsForDesk(detailDesk.value.id)
 })
 
 async function startPortForward() {
   if (!detailDesk.value) return
   fwdError.value = ''
   try {
-    await ws.sendCommand(
-      'port_forward_start',
-      {
-        deskId: detailDesk.value.id,
-        remoteUrl: detailDesk.value.url,
-        token: detailDesk.value.token,
-        remotePort: Number(fwdRemotePort.value),
-        localPort: Number(fwdLocalPort.value),
-      },
-      'local'
-    )
-    await refreshPortForwards()
+    await tunnelStore.startForward({
+      deskId: detailDesk.value.id,
+      remoteUrl: detailDesk.value.url,
+      token: detailDesk.value.token,
+      remotePort: Number(fwdRemotePort.value),
+      localPort: Number(fwdLocalPort.value),
+    })
   } catch (e: any) {
     fwdError.value = String(e)
   }
@@ -75,8 +61,7 @@ async function startPortForward() {
 async function stopPortForward(id: string) {
   fwdError.value = ''
   try {
-    await ws.sendCommand('port_forward_stop', { id }, 'local')
-    await refreshPortForwards()
+    await tunnelStore.stopForward(id)
   } catch (e: any) {
     fwdError.value = String(e)
   }

@@ -10,6 +10,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useQueueStore } from '../../stores/queueStore'
+import { useTunnelStore } from '../../stores/tunnelStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { detectListeningPorts, detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
@@ -57,33 +58,28 @@ const quickReplies = computed(() =>
 const detectedSecret = ref<DetectedSecret | null>(null)
 const vaultSaveStatus = ref('')
 const detectedPorts = ref<number[]>([])
-const forwardedPorts = ref<Record<number, number>>({})
+const tunnelStore = useTunnelStore()
 
 async function openOrTunnelPort(port: number) {
   if (activeDeskId.value === 'local') {
     window.open(`http://127.0.0.1:${port}`, '_blank', 'noopener')
     return
   }
-  const existing = forwardedPorts.value[port]
+  const desk = deskStore.getDesk(activeDeskId.value)
+  const existing = tunnelStore.findForward(desk.id, port)
   if (existing) {
-    window.open(`http://127.0.0.1:${existing}`, '_blank', 'noopener')
+    window.open(`http://127.0.0.1:${existing.local_port}`, '_blank', 'noopener')
     return
   }
-  const desk = deskStore.getDesk(activeDeskId.value)
   try {
-    const res = await ws.sendCommand<{ local_port?: number }>(
-      'port_forward_start',
-      {
-        deskId: desk.id,
-        remoteUrl: desk.url,
-        token: desk.token,
-        remotePort: port,
-        localPort: port,
-      },
-      'local'
-    )
-    const localPort = res?.local_port || port
-    forwardedPorts.value = { ...forwardedPorts.value, [port]: localPort }
+    const created = await tunnelStore.startForward({
+      deskId: desk.id,
+      remoteUrl: desk.url,
+      token: desk.token,
+      remotePort: port,
+      localPort: port,
+    })
+    const localPort = created?.local_port || port
     window.open(`http://127.0.0.1:${localPort}`, '_blank', 'noopener')
   } catch {
     window.open(`http://127.0.0.1:${port}`, '_blank', 'noopener')
@@ -1540,9 +1536,9 @@ async function pasteLatestFromDeskClipboard() {
           :key="`port-${p}`"
           type="button"
           @click.stop="openOrTunnelPort(p)"
-          :title="activeDeskId === 'local' ? `Open http://127.0.0.1:${p}` : forwardedPorts[p] ? `Open forwarded :${forwardedPorts[p]} -> :${p}` : `1-click tunnel :${p} from ${deskStore.deskLabel(activeDeskId)}`"
+          :title="activeDeskId === 'local' ? `Open http://127.0.0.1:${p}` : tunnelStore.findForward(activeDeskId, p) ? `Open forwarded :${tunnelStore.findForward(activeDeskId, p)?.local_port} -> :${p}` : `1-click tunnel :${p} from ${deskStore.deskLabel(activeDeskId)}`"
           class="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[9px] font-mono leading-none transition-colors"
-          :class="forwardedPorts[p] ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'"
+          :class="tunnelStore.findForward(activeDeskId, p) ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'"
         >
           <span>:{{ p }}</span>
           <span>↗</span>

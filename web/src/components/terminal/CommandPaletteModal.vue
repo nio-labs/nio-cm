@@ -22,6 +22,7 @@ const emit = defineEmits<{
   (e: 'openStorage'): void
   (e: 'openClipboard'): void
   (e: 'openQueue'): void
+  (e: 'openTunnels'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -178,6 +179,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Cross-Desk Clipboard',
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
+    },
+    {
+      id: 'act-tunnels',
+      category: 'Action',
+      title: 'Open Tunnel Manager',
+      subtitle: 'Inspect, open, copy, or stop active remote port forwards',
+      run: () => emit('openTunnels'),
     },
     {
       id: 'act-queue',

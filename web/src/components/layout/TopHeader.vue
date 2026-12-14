@@ -6,6 +6,7 @@ import { useGridStore, MAX_PANES } from '../../stores/gridStore'
 import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useQueueStore } from '../../stores/queueStore'
+import { useTunnelStore } from '../../stores/tunnelStore'
 import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
@@ -16,14 +17,16 @@ const DeskToolsModal = defineAsyncComponent(() => import('../terminal/DeskToolsM
 const CommandPaletteModal = defineAsyncComponent(() => import('../terminal/CommandPaletteModal.vue'))
 const DeskClipboardModal = defineAsyncComponent(() => import('../terminal/DeskClipboardModal.vue'))
 const TaskQueueModal = defineAsyncComponent(() => import('../terminal/TaskQueueModal.vue'))
+const TunnelManagerModal = defineAsyncComponent(() => import('../terminal/TunnelManagerModal.vue'))
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon } from '@hugeicons/core-free-icons'
+import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
 const deskStore = useDeskStore()
 const queueStore = useQueueStore()
+const tunnelStore = useTunnelStore()
 const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdate } = usePwa()
 
 const isEditingSession = ref(false)
@@ -34,6 +37,7 @@ const showMemoryModal = ref(false)
 const showStorageModal = ref(false)
 const showClipboardModal = ref(false)
 const showQueueModal = ref(false)
+const showTunnelModal = ref(false)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
 const showCommandPalette = ref(false)
@@ -299,6 +303,24 @@ function saveEdit() {
           class="rounded-full bg-primary px-1.5 py-0 text-[10px] font-medium text-primary-foreground tabular-nums"
         >
           {{ queueStore.queuedCount }}
+        </span>
+      </Button>
+
+      <!-- Tunnel Manager -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showTunnelModal = !showTunnelModal"
+        title="Tunnel Manager &amp; Port Forwards"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <HugeiconsIcon :icon="LinkSquare01Icon" class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline">Tunnels</span>
+        <span
+          v-if="tunnelStore.activeCount > 0"
+          class="rounded-full bg-emerald-500 px-1.5 py-0 text-[10px] font-medium text-white tabular-nums"
+        >
+          {{ tunnelStore.activeCount }}
         </span>
       </Button>
 
@@ -678,6 +700,8 @@ function saveEdit() {
 
     <TaskQueueModal v-if="showQueueModal" @close="showQueueModal = false" />
 
+    <TunnelManagerModal v-if="showTunnelModal" @close="showTunnelModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -691,6 +715,7 @@ function saveEdit() {
       @openStorage="showStorageModal = true"
       @openClipboard="showClipboardModal = true"
       @openQueue="showQueueModal = true"
+      @openTunnels="showTunnelModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />
