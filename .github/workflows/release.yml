@@ -148,10 +148,14 @@ jobs:
               test -f "$BIN-$t.exe" || { echo "missing $BIN-$t.exe" >&2; exit 1; }
             done
           done
+      - name: Generate release notes
+        run: |
+          node scripts/generate-release-notes.mjs "${{ github.ref_name }}" RELEASE_NOTES.md
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
 
       - name: Setup Node for npm publish
         if: ${{ env.NPM_TOKEN != '' }}
