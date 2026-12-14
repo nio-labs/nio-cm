@@ -5,11 +5,13 @@ import { useDeskStore } from '../stores/deskStore'
 interface DeskConnection {
   connected: Ref<boolean>
   connecting: Ref<boolean>
+  latencyMs: Ref<number | null>
   socket: WebSocket | null
   reqId: number
   pendingRequests: Map<number, { resolve: (val: any) => void; reject: (err: any) => void }>
   eventListeners: Map<string, Set<(payload: any) => void>>
   reconnectTimer: ReturnType<typeof setTimeout> | null
+  pingTimer: ReturnType<typeof setInterval> | null
 }
 
 const pool = new Map<string, DeskConnection>()
@@ -20,11 +22,13 @@ function getOrCreateConn(deskId = 'local'): DeskConnection {
     conn = {
       connected: ref(false),
       connecting: ref(false),
+      latencyMs: ref(null),
       socket: null,
       reqId: 1,
       pendingRequests: new Map(),
       eventListeners: new Map(),
       reconnectTimer: null,
+      pingTimer: null,
     }
     pool.set(deskId, conn)
   }
@@ -72,6 +76,11 @@ function connectDesk(deskId = 'local') {
       conn.connected.value = true
       conn.connecting.value = false
       console.log(`[NioCM] Desk '${deskId}' WebSocket connected`)
+      void measureDeskLatency(deskId)
+      if (conn.pingTimer) clearInterval(conn.pingTimer)
+      conn.pingTimer = setInterval(() => {
+        void measureDeskLatency(deskId)
+      }, 15000)
       void sendDeskCommand('get_desk_info', {}, deskId)
         .then((info) => {
           if (info) {
@@ -110,7 +119,12 @@ function connectDesk(deskId = 'local') {
     socket.onclose = () => {
       conn.connected.value = false
       conn.connecting.value = false
+      conn.latencyMs.value = null
       conn.socket = null
+      if (conn.pingTimer) {
+        clearInterval(conn.pingTimer)
+        conn.pingTimer = null
+      }
       const deskExists = deskId === 'local' || useDeskStore().hasRemoteDesk(deskId)
       if (!deskExists) return
       console.warn(`[NioCM] Desk '${deskId}' disconnected. Reconnecting in 2000ms...`)
@@ -133,11 +147,33 @@ function disconnectDesk(deskId: string) {
     clearTimeout(conn.reconnectTimer)
     conn.reconnectTimer = null
   }
+  if (conn.pingTimer) {
+    clearInterval(conn.pingTimer)
+    conn.pingTimer = null
+  }
   conn.socket?.close()
   conn.socket = null
   conn.connected.value = false
   conn.connecting.value = false
+  conn.latencyMs.value = null
   pool.delete(deskId)
+}
+
+async function measureDeskLatency(deskId = 'local'): Promise<number | null> {
+  const conn = getOrCreateConn(deskId)
+  if (!conn.socket || conn.socket.readyState !== WebSocket.OPEN) {
+    conn.latencyMs.value = null
+    return null
+  }
+  const started = performance.now()
+  try {
+    await sendDeskCommand('ping', {}, deskId)
+    const rtt = Math.max(1, Math.round(performance.now() - started))
+    conn.latencyMs.value = rtt
+    return rtt
+  } catch {
+    return null
+  }
 }
 
 function sendDeskCommand<T = any>(
@@ -184,6 +220,7 @@ export function useWebSocket() {
     connecting: localConn.connecting,
     isConnected: (deskId = 'local') => getOrCreateConn(deskId).connected,
     isConnecting: (deskId = 'local') => getOrCreateConn(deskId).connecting,
+    latencyMs: (deskId = 'local') => getOrCreateConn(deskId).latencyMs,
     connect: connectDesk,
     disconnect: disconnectDesk,
     sendCommand: sendDeskCommand,

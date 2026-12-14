@@ -477,6 +477,14 @@ function saveEdit() {
                 </span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                <span
+                  v-if="ws.latencyMs(d.id).value !== null"
+                  class="text-[9px] font-mono tabular-nums"
+                  :class="(ws.latencyMs(d.id).value ?? 0) < 60 ? 'text-emerald-500' : (ws.latencyMs(d.id).value ?? 0) < 180 ? 'text-amber-500' : 'text-rose-500'"
+                  title="WebSocket roundtrip latency"
+                >
+                  {{ ws.latencyMs(d.id).value }}ms
+                </span>
                 <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
                   {{ d.os === 'windows' ? 'win' : d.os === 'darwin' ? 'mac' : 'lin' }}
                 </span>
@@ -727,6 +735,13 @@ function saveEdit() {
               :class="ws.isConnected(detailDesk.id).value ? 'bg-emerald-500' : ws.isConnecting(detailDesk.id).value ? 'bg-amber-500' : 'bg-muted-foreground/40'"
             ></span>
             {{ ws.isConnected(detailDesk.id).value ? 'Connected' : ws.isConnecting(detailDesk.id).value ? 'Connecting…' : 'Offline' }}
+            <span
+              v-if="ws.latencyMs(detailDesk.id).value !== null"
+              class="font-mono text-[10px]"
+              :class="(ws.latencyMs(detailDesk.id).value ?? 0) < 60 ? 'text-emerald-500' : (ws.latencyMs(detailDesk.id).value ?? 0) < 180 ? 'text-amber-500' : 'text-rose-500'"
+            >
+              ({{ ws.latencyMs(detailDesk.id).value }}ms)
+            </span>
           </span>
         </div>
         <div class="flex items-center justify-between py-1.5 border-b border-border/50">

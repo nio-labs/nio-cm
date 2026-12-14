@@ -65,18 +65,23 @@ describe('useWebSocket', () => {
     sock.triggerOpen()
     expect(ws.connected.value).toBe(true)
 
-    // First message is automatic get_desk_info
-    const infoReq = JSON.parse(sock.sent[0])
+    // First message is automatic ping, second is get_desk_info
+    const pingAutoReq = JSON.parse(sock.sent[0])
+    expect(pingAutoReq.command).toBe('ping')
+    sock.triggerMessage({ id: pingAutoReq.id, ok: true, result: { pong: true } })
+
+    const infoReq = JSON.parse(sock.sent[1])
     expect(infoReq.command).toBe('get_desk_info')
     sock.triggerMessage({ id: infoReq.id, ok: true, result: null })
 
     // Send an explicit command and resolve it
     const cmdPromise = ws.sendCommand<{ pong: boolean }>('ping', { x: 1 }, 'local')
-    const pingReq = JSON.parse(sock.sent[1])
+    const pingReq = JSON.parse(sock.sent[2])
     expect(pingReq.command).toBe('ping')
     expect(pingReq.args).toEqual({ x: 1 })
     sock.triggerMessage({ id: pingReq.id, ok: true, result: { pong: true } })
     await expect(cmdPromise).resolves.toEqual({ pong: true })
+    expect(ws.latencyMs('local').value).toBeTypeOf('number')
 
     // Subscribe to event and unsubscribe
     const received: unknown[] = []

@@ -1473,6 +1473,13 @@ async function pasteLatestFromDeskClipboard() {
               :class="ws.isConnected(activeDeskId).value ? 'bg-emerald-500' : 'bg-amber-500'"
             ></span>
             <span>{{ deskStore.deskLabel(activeDeskId) }}</span>
+            <span
+              v-if="ws.latencyMs(activeDeskId).value !== null"
+              class="font-mono tabular-nums"
+              :class="(ws.latencyMs(activeDeskId).value ?? 0) < 60 ? 'text-emerald-500' : (ws.latencyMs(activeDeskId).value ?? 0) < 180 ? 'text-amber-500' : 'text-rose-500'"
+            >
+              {{ ws.latencyMs(activeDeskId).value }}ms
+            </span>
             <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
           </button>
 

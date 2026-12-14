@@ -303,6 +303,7 @@ async fn handle_command(
                 }
             }))
         }
+        "ping" => Ok(json!({ "pong": true })),
         "get_desk_info" => Ok(crate::desk::desk_info_json(crate::desk::server_port())),
         "port_forward_start" => {
             let desk_id = args["deskId"].as_str().unwrap_or("remote").to_string();
