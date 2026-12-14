@@ -167,7 +167,7 @@ pub async fn download_file_handler(
 #[derive(Debug, Deserialize)]
 pub struct FileTreeQuery {
     pub token: Option<String>,
-    pub cwd: String,
+    pub cwd: Option<String>,
     pub q: Option<String>,
     pub limit: Option<usize>,
 }
@@ -217,7 +217,8 @@ pub async fn list_file_tree_handler(
     if !desk::is_authorized(&headers, Some(&token_q)) {
         return desk::unauthorized_response();
     }
-    let root = Path::new(query.cwd.trim());
+    let cwd_raw = query.cwd.as_deref().unwrap_or(".").trim();
+    let root = Path::new(if cwd_raw.is_empty() { "." } else { cwd_raw });
     if !root.is_dir() {
         return (
             StatusCode::BAD_REQUEST,

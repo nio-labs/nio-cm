@@ -171,11 +171,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
-
     // Detect web dist directory:
     // 1. Env var NIOCM_STATIC_DIR
     // 2. Current dir: ./web/dist
@@ -193,7 +188,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
 
-    let router = Router::new()
+    let router = build_router(state, dist_dir);
+
+    let addr: SocketAddr = format!("{}:{}", host, port)
+        .parse()
+        .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], port)));
+
+    let display_host = if host == "0.0.0.0" {
+        "localhost"
+    } else {
+        &host
+    };
+    println!("┌────────────────────────────────────────────────────────┐");
+    println!("│                                                        │");
+    println!("│  🚀 NioCM — The Agentic Terminal Daemon               │");
+    println!("│                                                        │");
+    println!(
+        "│  ➜ Local UI:    http://{}:{:<5}                 │",
+        display_host, port
+    );
+    println!(
+        "│  ➜ WebSocket:   ws://{}:{}/ws{:<4}              │",
+        display_host, port, ""
+    );
+    println!("│  ➜ Core Agent:  NioAI (nio)                            │");
+    println!("│                                                        │");
+    println!("└────────────────────────────────────────────────────────┘");
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    // Agent installation may need network access. Serve the UI and health
+    // endpoint while it runs so fresh installations can start immediately.
+    tokio::spawn(async {
+        nio_setup::ensure_nio_binary().await;
+    });
+    axum::serve(listener, router).await?;
+
+    Ok(())
+}
+
+fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    Router::new()
         .route("/ws", get(ws_handler))
         .route("/ws/tunnel", get(tunnel::ws_tunnel_handler))
         .route("/mcp", post(mcp_auth_handler))
@@ -384,42 +423,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .layer(cors)
         .layer(TraceLayer::new_for_http())
-        .with_state(state);
-
-    let addr: SocketAddr = format!("{}:{}", host, port)
-        .parse()
-        .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 1422)));
-
-    let display_host = if host == "0.0.0.0" {
-        "localhost"
-    } else {
-        &host
-    };
-    println!("┌────────────────────────────────────────────────────────┐");
-    println!("│                                                        │");
-    println!("│  🚀 NioCM — The Agentic Terminal Daemon               │");
-    println!("│                                                        │");
-    println!(
-        "│  ➜ Local UI:    http://{}:{:<5}                 │",
-        display_host, port
-    );
-    println!(
-        "│  ➜ WebSocket:   ws://{}:{}/ws{:<4}              │",
-        display_host, port, ""
-    );
-    println!("│  ➜ Core Agent:  NioAI (nio)                            │");
-    println!("│                                                        │");
-    println!("└────────────────────────────────────────────────────────┘");
-
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    // Agent installation may need network access. Serve the UI and health
-    // endpoint while it runs so fresh installations can start immediately.
-    tokio::spawn(async {
-        nio_setup::ensure_nio_binary().await;
-    });
-    axum::serve(listener, router).await?;
-
-    Ok(())
+        .with_state(state)
 }
 
 async fn serve_embedded(uri: Uri) -> Response {
@@ -564,4 +568,76 @@ async fn shutdown_handler(
         std::process::exit(0);
     });
     Json(json!({ "status": "shutting_down" })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    fn test_app() -> Router {
+        desk::set_auth_token(Some("niocm_router_test_token".to_string()));
+        let state = AppState {
+            pty_manager: Arc::new(Mutex::new(PtyManager::new())),
+        };
+        build_router(state, None)
+    }
+
+    #[tokio::test]
+    async fn health_and_auth_matrix_on_live_router() {
+        let app = test_app();
+
+        // /health is intentionally unauthenticated for readiness probes
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // Protected endpoints must reject missing or wrong bearer tokens
+        for path in [
+            "/api/history",
+            "/api/files/tree",
+            "/api/ssh/hosts",
+            "/api/panes/status",
+            "/api/snapshots",
+            "/api/desk/pair",
+        ] {
+            let unauth = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                unauth.status(),
+                StatusCode::UNAUTHORIZED,
+                "expected 401 for unauthenticated GET {path}"
+            );
+
+            let authed = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .header("authorization", "Bearer niocm_router_test_token")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                authed.status(),
+                StatusCode::OK,
+                "expected 200 for authorized GET {path}"
+            );
+        }
+    }
 }

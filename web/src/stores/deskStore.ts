@@ -19,13 +19,24 @@ export function readLocalDeskToken(): string | undefined {
   }
 }
 
+export function resolveDevServerPort(): string {
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get('port')?.trim()
+    if (fromQuery && /^\d+$/.test(fromQuery)) return fromQuery
+  } catch {}
+  const envPort = (import.meta as any).env?.VITE_NIOCM_PORT
+  if (envPort && /^\d+$/.test(String(envPort))) return String(envPort)
+  return '1422'
+}
+
 export function defaultLocalWsUrl(): string {
   const loc = window.location
+  const fallbackPort = resolveDevServerPort()
   if ('__TAURI_INTERNALS__' in window) {
-    return 'ws://127.0.0.1:1422/ws'
+    return `ws://127.0.0.1:${fallbackPort}/ws`
   }
   if (loc.port === '5174') {
-    return `ws://${loc.hostname}:1422/ws`
+    return `ws://${loc.hostname}:${fallbackPort}/ws`
   }
   const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${proto}//${loc.host}/ws`

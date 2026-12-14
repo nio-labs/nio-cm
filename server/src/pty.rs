@@ -368,7 +368,7 @@ impl PtyManager {
                     }
                 }
                 let code = {
-                    let mut c = child_ref.lock().unwrap();
+                    let mut c = child_ref.lock().unwrap_or_else(|e| e.into_inner());
                     c.wait().ok().and_then(|s| s.exit_code().try_into().ok())
                 };
                 let _ = feed.blocking_send(Out::Eof(code));
@@ -385,7 +385,7 @@ impl PtyManager {
                         c = ctrl_rx.recv() => match c {
                             Some(Ctrl::Subscribe { tx, from }) => {
                                 let (start, bytes) = {
-                                    let st = state.lock().unwrap();
+                                    let st = state.lock().unwrap_or_else(|e| e.into_inner());
                                     st.replay_from(from)
                                 };
                                 if !bytes.is_empty()
@@ -395,19 +395,19 @@ impl PtyManager {
                                 {
                                     continue;
                                 }
-                                state.lock().unwrap().detached_at = None;
+                                state.lock().unwrap_or_else(|e| e.into_inner()).detached_at = None;
                                 sub = Some(tx);
                             }
                             Some(Ctrl::Unsubscribe) => {
                                 sub = None;
-                                state.lock().unwrap().detached_at = Some(std::time::Instant::now());
+                                state.lock().unwrap_or_else(|e| e.into_inner()).detached_at = Some(std::time::Instant::now());
                             }
                             None => break,
                         },
                         o = feed_rx.recv() => match o {
                             Some(Out::Data(bytes)) => {
                                 let from = {
-                                    let mut st = state.lock().unwrap();
+                                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                                     st.push(&bytes);
                                     st.total - bytes.len() as u64
                                 };
@@ -422,7 +422,7 @@ impl PtyManager {
                             }
                             Some(Out::Eof(code)) => {
                                 {
-                                    let mut st = state.lock().unwrap();
+                                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                                     st.exited = true;
                                     st.exit_code = code;
                                     st.detached_at = None;
@@ -435,7 +435,7 @@ impl PtyManager {
                         },
                     }
                 }
-                let exited = state.lock().unwrap().exited;
+                let exited = state.lock().unwrap_or_else(|e| e.into_inner()).exited;
                 if !exited {
                     if let Some(tx) = sub {
                         let _ = tx.send(SubMsg::Exit { code: None }).await;
@@ -510,7 +510,7 @@ impl PtyManager {
             .get(session_id)
             .ok_or_else(|| format!("Session {} not found", session_id))?;
         let (pid, from_actual, end, truncated) = {
-            let st = session.state.lock().unwrap();
+            let st = session.state.lock().unwrap_or_else(|e| e.into_inner());
             let from_actual = st.ring_start().max(from);
             (session.pid, from_actual, st.total, from < st.ring_start())
         };
@@ -595,7 +595,7 @@ impl PtyManager {
             .get(session_id)
             .ok_or_else(|| format!("Session {} not found", session_id))?;
         let (_, bytes) = {
-            let st = session.state.lock().unwrap();
+            let st = session.state.lock().unwrap_or_else(|e| e.into_inner());
             st.replay_from(0)
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -608,7 +608,7 @@ impl PtyManager {
     pub fn kill(&mut self, session_id: &str) -> Result<(), String> {
         if let Some(session) = self.sessions.remove(session_id) {
             let _ = session.ctrl.send(Ctrl::Unsubscribe);
-            let mut child = session.child.lock().unwrap();
+            let mut child = session.child.lock().unwrap_or_else(|e| e.into_inner());
             let _ = child.kill();
             Ok(())
         } else {
@@ -620,7 +620,7 @@ impl PtyManager {
         let _ = self.save_snapshots();
         for (_, session) in self.sessions.drain() {
             let _ = session.ctrl.send(Ctrl::Unsubscribe);
-            let mut child = session.child.lock().unwrap();
+            let mut child = session.child.lock().unwrap_or_else(|e| e.into_inner());
             let _ = child.kill();
         }
     }

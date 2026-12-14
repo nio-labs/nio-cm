@@ -23,10 +23,12 @@ let fitAddon: FitAddon | null = null
 let socket: WebSocket | null = null
 let reqId = 1
 
+import { resolveDevServerPort } from '../../stores/deskStore'
+
 function wsBaseUrl(): string {
   const loc = window.location
   if (loc.port === '5174') {
-    return `ws://${loc.hostname}:1422/ws`
+    return `ws://${loc.hostname}:${resolveDevServerPort()}/ws`
   }
   const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${proto}//${loc.host}/ws`
@@ -35,7 +37,7 @@ function wsBaseUrl(): string {
 function apiBaseUrl(): string {
   const loc = window.location
   if (loc.port === '5174') {
-    return `http://${loc.hostname}:1422`
+    return `http://${loc.hostname}:${resolveDevServerPort()}`
   }
   return ''
 }

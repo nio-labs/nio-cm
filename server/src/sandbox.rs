@@ -91,6 +91,8 @@ pub fn build_docker_run_args(
     } else {
         "127.0.0.1"
     };
+    // Inside the sandbox container niocm always binds its default port 1422.
+    const CONTAINER_NIOCM_PORT: u16 = 1422;
     let mut args = vec![
         "run".to_string(),
         "-d".to_string(),
@@ -98,7 +100,7 @@ pub fn build_docker_run_args(
         "--name".to_string(),
         container_name.to_string(),
         "-p".to_string(),
-        format!("{bind_ip}:{port}:1422"),
+        format!("{bind_ip}:{port}:{CONTAINER_NIOCM_PORT}"),
         "-e".to_string(),
         format!("NIOCM_TOKEN={token}"),
     ];

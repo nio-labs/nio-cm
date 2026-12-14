@@ -1130,6 +1130,10 @@ onMounted(async () => {
   window.addEventListener('nio:open-file', handleOpenFileEvent as EventListener)
 })
 
+function windowLocationOrigin(): string {
+  return typeof window !== 'undefined' ? window.location.origin : ''
+}
+
 function handleOpenFileEvent(ev: CustomEvent<{ path?: string; deskId?: string; line?: number }>) {
   if (!isFocused.value || !ev.detail?.path) return
   if (ev.detail.deskId && ev.detail.deskId !== activeDeskId.value) return
@@ -1433,7 +1437,7 @@ async function pasteLatestFromDeskClipboard() {
             <button
               type="button"
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
-              @click="showPaneMenu = false; previewTarget = previewTarget ? null : { kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : 'http://127.0.0.1:5173' }; nextTick(fitTerminalAndNotifyPty)"
+              @click="showPaneMenu = false; previewTarget = previewTarget ? null : { kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : windowLocationOrigin() }; nextTick(fitTerminalAndNotifyPty)"
             >
               <HugeiconsIcon :icon="Maximize01Icon" class="h-3.5 w-3.5 text-primary" />
               {{ previewTarget ? 'Close Preview Drawer' : 'Open Preview Drawer' }}

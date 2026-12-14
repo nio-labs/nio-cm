@@ -197,12 +197,24 @@ const PORT_PATTERNS: RegExp[] = [
 export function detectListeningPorts(text: string): number[] {
   if (!text) return []
   const found = new Set<number>()
+  const isTest = (import.meta as any).env?.MODE === 'test'
+  const locPort =
+    !isTest && typeof window !== 'undefined' && window.location?.port
+      ? Number.parseInt(window.location.port, 10)
+      : NaN
+  const ignoredPort = Number.isFinite(locPort) ? locPort : 1422
   for (const re of PORT_PATTERNS) {
     re.lastIndex = 0
     let m: RegExpExecArray | null
     while ((m = re.exec(text)) !== null) {
       const port = Number.parseInt(m[1], 10)
-      if (Number.isFinite(port) && port >= 1024 && port <= 65535 && port !== 1422) {
+      if (
+        Number.isFinite(port) &&
+        port >= 1024 &&
+        port <= 65535 &&
+        port !== 1422 &&
+        port !== ignoredPort
+      ) {
         found.add(port)
       }
     }
