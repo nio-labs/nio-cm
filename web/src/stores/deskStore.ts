@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import type { Desk, DeskTelemetry, DeskTransport, TailscalePeerInfo } from '../types'
+import type { Desk, DeskRole, DeskTelemetry, DeskTransport, TailscalePeerInfo } from '../types'
 import { useSessionStore } from './sessionStore'
 
 const STORAGE_KEY = 'niocm_desks'
@@ -44,6 +44,67 @@ export function inferDeskTransport(url: string): DeskTransport {
   return 'lan'
 }
 
+export function inferDeskRole(desk: Pick<Desk, 'name' | 'alias' | 'isLocal' | 'role'>): DeskRole {
+  if (desk.role) return desk.role
+  if (desk.isLocal) return 'local'
+  const hay = `${desk.name} ${desk.alias || ''}`.toLowerCase()
+  if (/\bsandbox\b|\bsbx\b/.test(hay)) return 'sandbox'
+  if (/\bprod\b|\bproduction\b|\blive\b/.test(hay)) return 'prod'
+  if (/\bstag\b|\bstaging\b|\bqa\b/.test(hay)) return 'staging'
+  return 'dev'
+}
+
+export function deskRoleMeta(role: DeskRole): {
+  label: string
+  shortLabel: string
+  borderClass: string
+  focusedBorderClass: string
+  badgeClass: string
+} {
+  switch (role) {
+    case 'prod':
+      return {
+        label: 'Production',
+        shortLabel: 'PROD',
+        borderClass: 'border-rose-500/65 hover:border-rose-500',
+        focusedBorderClass: 'border-rose-500 ring-1 ring-rose-500/35 shadow-sm',
+        badgeClass: 'border-rose-500/50 bg-rose-500/15 text-rose-500',
+      }
+    case 'staging':
+      return {
+        label: 'Staging',
+        shortLabel: 'STAGING',
+        borderClass: 'border-amber-500/60 hover:border-amber-500',
+        focusedBorderClass: 'border-amber-500 ring-1 ring-amber-500/35 shadow-sm',
+        badgeClass: 'border-amber-500/50 bg-amber-500/15 text-amber-500',
+      }
+    case 'sandbox':
+      return {
+        label: 'Sandbox',
+        shortLabel: 'SANDBOX',
+        borderClass: 'border-violet-500/60 hover:border-violet-500',
+        focusedBorderClass: 'border-violet-500 ring-1 ring-violet-500/35 shadow-sm',
+        badgeClass: 'border-violet-500/50 bg-violet-500/15 text-violet-500',
+      }
+    case 'dev':
+      return {
+        label: 'Development',
+        shortLabel: 'DEV',
+        borderClass: 'border-sky-500/45 hover:border-sky-500/75',
+        focusedBorderClass: 'border-primary ring-1 ring-primary/30 shadow-sm',
+        badgeClass: 'border-sky-500/40 bg-sky-500/10 text-sky-500',
+      }
+    default:
+      return {
+        label: 'Local',
+        shortLabel: 'LOCAL',
+        borderClass: 'border-border hover:border-border/80',
+        focusedBorderClass: 'border-primary ring-1 ring-primary/30 shadow-sm',
+        badgeClass: 'border-border bg-muted text-muted-foreground',
+      }
+  }
+}
+
 export const useDeskStore = defineStore('desks', () => {
   const sessionStore = useSessionStore()
   const workspaceDesks = ref<Record<string, Desk[]>>({})
@@ -75,11 +136,21 @@ export const useDeskStore = defineStore('desks', () => {
     { deep: true }
   )
 
+  const savedLocalRole = (() => {
+    try {
+      const r = localStorage.getItem('niocm_local_desk_role') as DeskRole | null
+      return r || 'local'
+    } catch {
+      return 'local' as DeskRole
+    }
+  })()
+
   const localDesk = ref<Desk>({
     id: 'local',
     name: 'Local',
     url: defaultLocalWsUrl(),
     transport: 'local',
+    role: savedLocalRole,
     isLocal: true,
   })
 
@@ -123,17 +194,19 @@ export const useDeskStore = defineStore('desks', () => {
     return `${full}${sep}token=${encodeURIComponent(d.token)}`
   }
 
-  function addDesk(input: { name: string; alias?: string; url: string; token?: string; transport?: DeskTransport }): Desk {
+  function addDesk(input: { name: string; alias?: string; url: string; token?: string; transport?: DeskTransport; role?: DeskRole }): Desk {
     const sId = sessionStore.activeSessionId
     const normalizedUrl = normalizeDeskWsUrl(input.url)
     const cleanAlias = input.alias?.trim().replace(/^@+/, '').toLowerCase().replace(/\s+/g, '-') || undefined
+    const name = input.name.trim() || 'Remote Desk'
     const desk: Desk = {
       id: `desk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      name: input.name.trim() || 'Remote Desk',
+      name,
       alias: cleanAlias,
       url: normalizedUrl,
       token: input.token?.trim() || undefined,
       transport: input.transport || inferDeskTransport(normalizedUrl),
+      role: input.role || inferDeskRole({ name, alias: cleanAlias, isLocal: false }),
       isLocal: false,
     }
     if (!workspaceDesks.value[sId]) {
@@ -141,6 +214,20 @@ export const useDeskStore = defineStore('desks', () => {
     }
     workspaceDesks.value[sId].push(desk)
     return desk
+  }
+
+  function setDeskRole(id: string, role: DeskRole) {
+    if (id === 'local') {
+      localDesk.value = { ...localDesk.value, role }
+      try {
+        localStorage.setItem('niocm_local_desk_role', role)
+      } catch (_) {}
+      return
+    }
+    for (const list of Object.values(workspaceDesks.value)) {
+      const target = list.find((d) => d.id === id)
+      if (target) target.role = role
+    }
   }
 
   function removeDesk(id: string) {
@@ -211,6 +298,7 @@ export const useDeskStore = defineStore('desks', () => {
     deskLabel,
     deskHttpUrl,
     addDesk,
+    setDeskRole,
     removeDesk,
     updateDeskMetadata,
   }

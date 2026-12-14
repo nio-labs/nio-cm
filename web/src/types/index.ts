@@ -8,6 +8,7 @@ export interface AgentMetadata {
 }
 
 export type DeskTransport = 'local' | 'lan' | 'tailscale' | 'cloudflared' | 'railway'
+export type DeskRole = 'local' | 'dev' | 'staging' | 'prod' | 'sandbox'
 
 export interface DeskTelemetry {
   cpu_percent: number
@@ -24,6 +25,7 @@ export interface Desk {
   url: string
   token?: string
   transport: DeskTransport
+  role?: DeskRole
   isLocal?: boolean
   hostname?: string
   machine_type?: string

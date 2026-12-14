@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/sessionStore'
-import { useDeskStore } from '../../stores/deskStore'
+import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
+import type { DeskRole } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
@@ -109,6 +110,7 @@ onUnmounted(() => {
 const pairInput = ref('')
 const deskName = ref('')
 const deskAlias = ref('')
+const deskRole = ref<DeskRole>('dev')
 const deskUrl = ref('')
 const deskToken = ref('')
 const deskError = ref('')
@@ -148,11 +150,13 @@ function submitAddDesk() {
     alias: deskAlias.value.trim() || undefined,
     url: deskUrl.value.trim(),
     token: deskToken.value.trim() || undefined,
+    role: deskRole.value,
   })
   ws.connect(added.id)
   pairInput.value = ''
   deskName.value = ''
   deskAlias.value = ''
+  deskRole.value = 'dev'
   deskUrl.value = ''
   deskToken.value = ''
   deskError.value = ''
@@ -235,6 +239,7 @@ async function launchSandboxDesk() {
       name: sbx.name,
       url: sbx.ws_url,
       token: sbx.token,
+      role: 'sandbox',
     })
     ws.connect(added.id)
     sandboxName.value = ''
@@ -463,6 +468,13 @@ function saveEdit() {
                   class="shrink-0 rounded bg-primary/10 px-1 py-0.2 text-[9px] font-medium text-primary"
                   title="This machine"
                 >this</span>
+                <span
+                  v-if="inferDeskRole(d) === 'prod' || inferDeskRole(d) === 'staging' || inferDeskRole(d) === 'sandbox'"
+                  class="shrink-0 rounded border px-1 py-0.2 text-[8px] font-semibold"
+                  :class="deskRoleMeta(inferDeskRole(d)).badgeClass"
+                >
+                  {{ deskRoleMeta(inferDeskRole(d)).shortLabel }}
+                </span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <span v-if="d.os" class="text-[9px] text-muted-foreground/70 font-mono">
@@ -571,6 +583,19 @@ function saveEdit() {
             placeholder="ws://100.x.y.z:1422/ws or wss://app.up.railway.app/ws"
             class="w-full h-9 px-3 rounded-md border border-border bg-background text-foreground text-xs font-mono outline-none focus:border-primary"
           />
+        </div>
+
+        <div class="space-y-2">
+          <label class="block font-medium text-foreground">Role (border tint)</label>
+          <select
+            v-model="deskRole"
+            class="w-full h-9 rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:border-primary"
+          >
+            <option value="dev">Development (Blue)</option>
+            <option value="staging">Staging (Amber)</option>
+            <option value="prod">Production (Red)</option>
+            <option value="sandbox">Sandbox (Purple)</option>
+          </select>
         </div>
 
         <div class="space-y-2">
@@ -723,6 +748,20 @@ function saveEdit() {
         <div class="flex items-center justify-between py-1.5 border-b border-border/50">
           <span class="text-muted-foreground">Transport</span>
           <span class="uppercase text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-foreground">{{ detailDesk.transport }}</span>
+        </div>
+        <div class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">Role (border tint)</span>
+          <select
+            :value="inferDeskRole(detailDesk)"
+            @change="deskStore.setDeskRole(detailDesk.id, ($event.target as HTMLSelectElement).value as DeskRole)"
+            class="h-7 rounded border border-border bg-background px-2 text-[11px] outline-none focus:border-primary"
+          >
+            <option value="local">Local (Default)</option>
+            <option value="dev">Development (Blue)</option>
+            <option value="staging">Staging (Amber)</option>
+            <option value="prod">Production (Red)</option>
+            <option value="sandbox">Sandbox (Purple)</option>
+          </select>
         </div>
         <div class="flex items-center justify-between gap-4 py-1.5 border-b border-border/50">
           <span class="text-muted-foreground shrink-0">Endpoint</span>

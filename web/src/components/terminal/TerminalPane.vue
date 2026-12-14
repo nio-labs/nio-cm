@@ -7,7 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalPane } from '../../types'
 import { useGridStore } from '../../stores/gridStore'
-import { useDeskStore } from '../../stores/deskStore'
+import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { parseShellSequences } from '../../composables/useShellIntegration'
@@ -29,6 +29,8 @@ const deskStore = useDeskStore()
 const settingsStore = useSettingsStore()
 const ws = useWebSocket()
 const activeDeskId = computed(() => props.pane.deskId || 'local')
+const activeDeskRole = computed(() => inferDeskRole(deskStore.getDesk(activeDeskId.value)))
+const roleMeta = computed(() => deskRoleMeta(activeDeskRole.value))
 
 const terminalEl = ref<HTMLElement | null>(null)
 let term: Terminal | null = null
@@ -1024,8 +1026,8 @@ async function pasteLatestFromDeskClipboard() {
     :class="[
       'flex flex-col h-full w-full rounded-md overflow-hidden transition-all border select-none',
       isFocused
-        ? 'border-primary ring-1 ring-primary/30 shadow-sm'
-        : 'border-border hover:border-border/80'
+        ? roleMeta.focusedBorderClass
+        : roleMeta.borderClass
     ]"
     :style="{ backgroundColor: settingsStore.getActiveTerminalPalette().background }"
   >
@@ -1037,6 +1039,14 @@ async function pasteLatestFromDeskClipboard() {
       <div class="flex items-center gap-2 min-w-0 flex-1 pr-2">
         <!-- Index indicator -->
         <span class="font-mono text-[10px] text-muted-foreground shrink-0">#{{ pane.sequenceId }}</span>
+        <span
+          v-if="activeDeskRole === 'prod' || activeDeskRole === 'staging' || activeDeskRole === 'sandbox'"
+          class="rounded border px-1 py-0 text-[9px] font-semibold tracking-wide shrink-0"
+          :class="roleMeta.badgeClass"
+          :title="`Desk role: ${roleMeta.label}`"
+        >
+          {{ roleMeta.shortLabel }}
+        </span>
 
         <!-- Direct Agent / Shell Switcher -->
         <div ref="agentMenuRoot" class="relative min-w-0 flex-1">

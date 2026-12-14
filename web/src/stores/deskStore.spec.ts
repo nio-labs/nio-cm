@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  inferDeskRole,
   inferDeskTransport,
   normalizeDeskWsUrl,
   useDeskStore,
@@ -22,6 +23,15 @@ describe('deskStore helpers', () => {
     expect(inferDeskTransport('ws://127.0.0.1:1422/ws')).toBe('local')
     expect(inferDeskTransport('ws://192.168.1.42:1422/ws')).toBe('lan')
   })
+
+  it('infers desk role from name/alias and respects explicit role', () => {
+    expect(inferDeskRole({ name: 'Local', isLocal: true })).toBe('local')
+    expect(inferDeskRole({ name: 'AWS Prod API', alias: 'prod' })).toBe('prod')
+    expect(inferDeskRole({ name: 'QA Staging Box' })).toBe('staging')
+    expect(inferDeskRole({ name: 'Safe Sandbox' })).toBe('sandbox')
+    expect(inferDeskRole({ name: 'MacBook M1' })).toBe('dev')
+    expect(inferDeskRole({ name: 'MacBook M1', role: 'prod' })).toBe('prod')
+  })
 })
 
 describe('useDeskStore', () => {
@@ -36,5 +46,8 @@ describe('useDeskStore', () => {
     expect(local.isLocal).toBe(true)
     expect(store.deskLabel('missing-id')).toBe('Local')
     expect(store.deskHttpUrl('local', '/api/desk/info')).toMatch(/^https?:\/\/.+\/api\/desk\/info$/)
+
+    store.setDeskRole('local', 'prod')
+    expect(store.getDesk('local').role).toBe('prod')
   })
 })
