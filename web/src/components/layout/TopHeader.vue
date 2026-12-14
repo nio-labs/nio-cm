@@ -24,6 +24,7 @@ const HandoffModal = defineAsyncComponent(() => import('../terminal/HandoffModal
 const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/LayoutProfilesModal.vue'))
 const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRulesModal.vue'))
 const PipelineRunnerModal = defineAsyncComponent(() => import('../terminal/PipelineRunnerModal.vue'))
+const SnippetsContextModal = defineAsyncComponent(() => import('../terminal/SnippetsContextModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -54,6 +55,13 @@ const showPipelinesModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
+const showSnippetsModal = ref(false)
+const snippetsInitialTab = ref<'snippets' | 'context'>('snippets')
+function openSnippets(tab: 'snippets' | 'context') {
+  snippetsInitialTab.value = tab
+  showSettingsModal.value = false
+  showSnippetsModal.value = true
+}
 const showCommandPalette = ref(false)
 
 function openTools(tab: 'worktrees' | 'vault' | 'cron') {
@@ -700,6 +708,8 @@ function saveEdit() {
                   <Button variant="outline" size="sm" @click="openTools('worktrees')">Git Worktrees</Button>
                   <Button variant="outline" size="sm" @click="openTools('vault')">.env Vault</Button>
                   <Button variant="outline" size="sm" @click="openTools('cron')">Scheduled Jobs</Button>
+                  <Button variant="outline" size="sm" @click="openSnippets('snippets')">Prompt Snippets</Button>
+                  <Button variant="outline" size="sm" @click="openSnippets('context')">AGENTS.md Sync</Button>
                 </div>
               </div>
 
@@ -826,11 +836,18 @@ function saveEdit() {
       @close="showToolsModal = false"
     />
 
+    <SnippetsContextModal
+      v-if="showSnippetsModal"
+      :initialTab="snippetsInitialTab"
+      @close="showSnippetsModal = false"
+    />
+
     <CommandPaletteModal
       v-if="showCommandPalette"
       @close="showCommandPalette = false"
       @openMemory="showMemoryModal = true"
       @openStorage="showStorageModal = true"
+      @openSnippets="openSnippets"
       @openClipboard="showClipboardModal = true"
       @openQueue="showQueueModal = true"
       @openTunnels="showTunnelModal = true"

@@ -30,6 +30,7 @@ const emit = defineEmits<{
   (e: 'openAlerts'): void
   (e: 'openPipelines'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
+  (e: 'openSnippets', tab: 'snippets' | 'context'): void
   (e: 'openSettings'): void
 }>()
 
@@ -180,6 +181,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Shared Desk Storage (Hub + WebDAV)',
       subtitle: 'Browse, upload, or mount Hub Desk storage',
       run: () => emit('openStorage'),
+    },
+    {
+      id: 'act-snippets',
+      category: 'Action',
+      title: 'Open Prompt & Snippet Library',
+      subtitle: 'Insert reusable /review, /fix-tests, and shell runbooks',
+      run: () => emit('openSnippets', 'snippets'),
+    },
+    {
+      id: 'act-context',
+      category: 'Action',
+      title: 'Sync Shared AGENTS.md Context',
+      subtitle: 'Generate AGENTS.md & CLAUDE.md from repo + NioDB memories',
+      run: () => emit('openSnippets', 'context'),
     },
     {
       id: 'act-clipboard',

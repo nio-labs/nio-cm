@@ -11,6 +11,7 @@ mod nio_setup;
 mod pty;
 mod sandbox;
 mod share;
+mod snippets;
 mod storage;
 mod toolpacks;
 mod tunnel;
@@ -260,6 +261,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/git/apply-hunk",
             post(worktree::git_apply_hunk_handler),
+        )
+        .route(
+            "/api/snippets",
+            get(snippets::list_snippets_handler).post(snippets::save_snippet_handler),
+        )
+        .route(
+            "/api/snippets/:id",
+            axum::routing::delete(snippets::delete_snippet_handler),
+        )
+        .route("/api/context/read", get(snippets::read_context_handler))
+        .route(
+            "/api/context/generate",
+            post(snippets::generate_context_handler),
         )
         .route(
             "/api/cron",
