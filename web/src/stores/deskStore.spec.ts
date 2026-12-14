@@ -1,0 +1,40 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import {
+  inferDeskTransport,
+  normalizeDeskWsUrl,
+  useDeskStore,
+} from './deskStore'
+
+describe('deskStore helpers', () => {
+  it('normalizes http/https/bare hosts to ws/wss /ws URLs', () => {
+    expect(normalizeDeskWsUrl('http://192.168.1.10:1422')).toBe('ws://192.168.1.10:1422/ws')
+    expect(normalizeDeskWsUrl('https://my-desk.ts.net')).toBe('wss://my-desk.ts.net/ws')
+    expect(normalizeDeskWsUrl('10.0.0.5:1422')).toBe('ws://10.0.0.5:1422/ws')
+    expect(normalizeDeskWsUrl('wss://example.com/custom')).toBe('wss://example.com/custom')
+  })
+
+  it('infers desk transport from URL', () => {
+    expect(inferDeskTransport('wss://box.tail123.ts.net/ws')).toBe('tailscale')
+    expect(inferDeskTransport('ws://100.64.0.1:1422/ws')).toBe('tailscale')
+    expect(inferDeskTransport('wss://demo.trycloudflare.com/ws')).toBe('cloudflared')
+    expect(inferDeskTransport('wss://app.up.railway.app/ws')).toBe('railway')
+    expect(inferDeskTransport('ws://127.0.0.1:1422/ws')).toBe('local')
+    expect(inferDeskTransport('ws://192.168.1.42:1422/ws')).toBe('lan')
+  })
+})
+
+describe('useDeskStore', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('returns local desk by default and builds HTTP URLs', () => {
+    const store = useDeskStore()
+    const local = store.getDesk('local')
+    expect(local.isLocal).toBe(true)
+    expect(store.deskLabel('missing-id')).toBe('Local')
+    expect(store.deskHttpUrl('local', '/api/desk/info')).toMatch(/^https?:\/\/.+\/api\/desk\/info$/)
+  })
+})
