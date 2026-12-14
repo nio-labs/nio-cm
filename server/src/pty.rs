@@ -144,9 +144,7 @@ pub fn load_snapshots() -> Vec<PaneSnapshot> {
 }
 
 fn take_snapshot_for_session(session_id: &str) -> Option<PaneSnapshot> {
-    let Some(path) = snapshots_path() else {
-        return None;
-    };
+    let path = snapshots_path()?;
     let mut all = load_snapshots();
     let idx = all.iter().position(|s| s.session_id == session_id)?;
     let found = all.remove(idx);

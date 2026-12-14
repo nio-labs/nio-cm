@@ -73,8 +73,7 @@ pub fn create_share(req: CreateShareRequest) -> ShareGrant {
     let now = now_ms();
     let seq = (now % 100_000) as u64;
     let share_id = format!("shr_{now}_{seq:05}");
-    let pid = std::process::id() as u128;
-    let token = format!("shr_tok_{:x}{:04x}", now, (pid ^ (now >> 12)) & 0xffff);
+    let token = format!("shr_tok_{}", desk::random_hex_16());
     let ttl_mins = req.ttl_minutes.unwrap_or(60).clamp(1, 1440);
     let expires_at_ms = now + (ttl_mins as u128) * 60_000;
 
@@ -226,5 +225,26 @@ mod tests {
         assert!(scope.read_only);
         assert!(revoke_share(&grant.share_id));
         assert!(validate_share_token(Some(&grant.token)).is_none());
+    }
+
+    #[test]
+    fn share_tokens_are_unique_and_high_entropy() {
+        let g1 = create_share(CreateShareRequest {
+            session_id: "sess-a".into(),
+            title: None,
+            read_only: true,
+            ttl_minutes: Some(5),
+        });
+        let g2 = create_share(CreateShareRequest {
+            session_id: "sess-b".into(),
+            title: None,
+            read_only: true,
+            ttl_minutes: Some(5),
+        });
+        assert!(g1.token.starts_with("shr_tok_"));
+        assert_eq!(g1.token.len(), "shr_tok_".len() + 32);
+        assert_ne!(g1.token, g2.token);
+        let _ = revoke_share(&g1.share_id);
+        let _ = revoke_share(&g2.share_id);
     }
 }

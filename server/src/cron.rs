@@ -277,3 +277,61 @@ pub async fn delete_cron_handler(
     save_jobs(&jobs);
     Json(json!({ "ok": jobs.len() < before, "id": id })).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cron_job_deserializes_with_defaults() {
+        let raw = r#"{
+            "id": "job_1",
+            "name": "Check",
+            "command": "echo ok",
+            "cwd": "~",
+            "interval_minutes": 5,
+            "enabled": true
+        }"#;
+        let job: CronJob = serde_json::from_str(raw).expect("valid CronJob JSON");
+        assert!(!job.save_to_memory);
+        assert_eq!(job.last_run_ms, 0);
+        assert_eq!(job.last_status, "");
+        assert_eq!(job.last_output, "");
+    }
+
+    #[tokio::test]
+    async fn execute_job_captures_success_and_error_status() {
+        let ok_job = CronJob {
+            id: "job_ok".to_string(),
+            name: "Echo".to_string(),
+            command: "echo hello_cron".to_string(),
+            cwd: std::env::temp_dir().to_string_lossy().to_string(),
+            interval_minutes: 1,
+            enabled: true,
+            save_to_memory: false,
+            last_run_ms: 0,
+            last_status: String::new(),
+            last_output: String::new(),
+        };
+        let ran_ok = execute_job(ok_job).await;
+        assert_eq!(ran_ok.last_status, "ok");
+        assert_eq!(ran_ok.last_output, "hello_cron");
+        assert!(ran_ok.last_run_ms > 0);
+
+        let err_cmd = if cfg!(windows) { "exit /b 1" } else { "exit 1" };
+        let err_job = CronJob {
+            id: "job_err".to_string(),
+            name: "Fail".to_string(),
+            command: err_cmd.to_string(),
+            cwd: std::env::temp_dir().to_string_lossy().to_string(),
+            interval_minutes: 1,
+            enabled: true,
+            save_to_memory: false,
+            last_run_ms: 0,
+            last_status: String::new(),
+            last_output: String::new(),
+        };
+        let ran_err = execute_job(err_job).await;
+        assert_eq!(ran_err.last_status, "error");
+    }
+}

@@ -40,6 +40,14 @@ fn handoffs_dir() -> Option<PathBuf> {
     Some(home.join(".nio").join("niodb").join("handoffs"))
 }
 
+fn is_valid_data_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 fn generate_data_id() -> String {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -57,7 +65,8 @@ pub fn save_handoff(
     context: String,
 ) -> HandoffRecord {
     let id = data_id
-        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+        .filter(|s| is_valid_data_id(s))
         .unwrap_or_else(generate_data_id);
     let created_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -104,6 +113,9 @@ pub fn save_handoff(
 }
 
 pub fn get_handoff(data_id: &str) -> Option<HandoffRecord> {
+    if !is_valid_data_id(data_id) {
+        return None;
+    }
     if let Ok(map) = HANDOFF_STORE.lock() {
         if let Some(rec) = map.get(data_id) {
             return Some(rec.clone());
@@ -744,7 +756,6 @@ pub async fn mcp_handler(
                                     let _ = fs::create_dir_all(parent);
                                 }
                                 fs::copy(&src, dest_path)
-                                    .map(|sz| sz)
                                     .map_err(|e| format!("Copy error: {e}"))
                             },
                         ) {
@@ -782,5 +793,74 @@ pub async fn mcp_handler(
             }
         }
         _ => mcp_err(id, -32601, format!("Unsupported MCP method '{method}'")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_data_id_has_expected_prefix() {
+        let id = generate_data_id();
+        assert!(id.starts_with("hd_"));
+    }
+
+    #[test]
+    fn save_and_get_handoff_mirrors_to_workspace() {
+        let unique = format!("hd_test_{}", std::process::id());
+        let temp_ws = std::env::temp_dir().join(format!("niocm_handoff_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&temp_ws);
+
+        let rec = save_handoff(
+            Some(unique.clone()),
+            "nio".to_string(),
+            "claude".to_string(),
+            temp_ws.to_string_lossy().to_string(),
+            "handoff test context".to_string(),
+        );
+        assert_eq!(rec.data_id, unique);
+
+        let fetched = get_handoff(&unique).expect("handoff should be retrievable");
+        assert_eq!(fetched.from_agent, "nio");
+        assert_eq!(fetched.to_agent, "claude");
+        assert_eq!(fetched.context, "handoff test context");
+
+        let mirror_file = temp_ws.join(".nio").join("handoffs").join(format!("{unique}.json"));
+        assert!(mirror_file.is_file(), "expected workspace mirror file");
+
+        // Cleanup test artifacts
+        let _ = fs::remove_dir_all(&temp_ws);
+        if let Some(dir) = handoffs_dir() {
+            let _ = fs::remove_file(dir.join(format!("{unique}.json")));
+        }
+        if let Ok(mut map) = HANDOFF_STORE.lock() {
+            map.remove(&unique);
+        }
+    }
+
+    #[test]
+    fn mcp_helpers_format_jsonrpc_envelopes() {
+        let ok = mcp_text_ok(json!(1), &json!({ "ok": true }));
+        assert_eq!(ok.0["jsonrpc"], "2.0");
+        assert_eq!(ok.0["id"], 1);
+        assert!(ok.0["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("\"ok\": true"));
+
+        let err = mcp_err(json!(2), -32601, "missing");
+        assert_eq!(err.0["jsonrpc"], "2.0");
+        assert_eq!(err.0["id"], 2);
+        assert_eq!(err.0["error"]["code"], -32601);
+        assert_eq!(err.0["error"]["message"], "missing");
+    }
+
+    #[test]
+    fn get_handoff_rejects_traversal_data_id() {
+        assert!(get_handoff("").is_none());
+        assert!(get_handoff("../secret").is_none());
+        assert!(get_handoff("foo/bar").is_none());
+        assert!(get_handoff("foo\\bar").is_none());
     }
 }

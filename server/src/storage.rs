@@ -135,17 +135,19 @@ pub fn resolve_sandboxed(root: &std::path::Path, rel: &str) -> Result<PathBuf, S
     Ok(out)
 }
 
-fn ensure_enabled_root() -> Result<PathBuf, Response> {
+fn ensure_enabled_root() -> Result<PathBuf, Box<Response>> {
     let cfg = get_config();
     if !cfg.enabled {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "ok": false,
-                "error": "Shared Desk Storage is disabled on this Desk. Enable it in the Storage modal first."
-            })),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "ok": false,
+                    "error": "Shared Desk Storage is disabled on this Desk. Enable it in the Storage modal first."
+                })),
+            )
+                .into_response(),
+        ));
     }
     let root = PathBuf::from(&cfg.root_dir);
     let _ = fs::create_dir_all(&root);
@@ -273,7 +275,7 @@ pub async fn mkdir_handler(
     }
     let root = match ensure_enabled_root() {
         Ok(r) => r,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     match resolve_sandboxed(&root, &body.path).and_then(|p| {
         fs::create_dir_all(&p)
@@ -302,7 +304,7 @@ pub async fn upload_handler(
     }
     let root = match ensure_enabled_root() {
         Ok(r) => r,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let rel = query.path.as_deref().unwrap_or("upload.bin");
     let target = match resolve_sandboxed(&root, rel) {
@@ -346,7 +348,7 @@ pub async fn download_handler(
     }
     let root = match ensure_enabled_root() {
         Ok(r) => r,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let rel = query.path.as_deref().unwrap_or("");
     let target = match resolve_sandboxed(&root, rel) {
@@ -398,7 +400,7 @@ pub async fn delete_handler(headers: HeaderMap, Query(query): Query<StoragePathQ
     }
     let root = match ensure_enabled_root() {
         Ok(r) => r,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let rel = query.path.as_deref().unwrap_or("");
     if rel.trim().is_empty() {
@@ -548,7 +550,7 @@ async fn webdav_dispatch(
 
     let root = match ensure_enabled_root() {
         Ok(r) => r,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let target = match resolve_sandboxed(&root, rel) {
         Ok(p) => p,

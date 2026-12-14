@@ -419,13 +419,25 @@ pub async fn desk_info_handler(headers: HeaderMap, Query(query): Query<TokenQuer
     Json(desk_info_json(server_port())).into_response()
 }
 
+pub fn random_hex_16() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        bytes.copy_from_slice(&nanos.to_le_bytes());
+    }
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
 pub fn generate_pairing_token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let pid = std::process::id() as u128;
-    format!("niocm_{:x}{:04x}", nanos, (pid ^ (nanos >> 16)) & 0xffff)
+    format!("niocm_{}", random_hex_16())
 }
 
 pub fn print_pair_info(port: u16, configured_token: Option<String>) {
