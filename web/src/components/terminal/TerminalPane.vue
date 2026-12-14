@@ -10,7 +10,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
-import { detectQuickReplies, parseShellSequences } from '../../composables/useShellIntegration'
+import { detectQuickReplies, detectSecretAssignment, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -51,6 +51,39 @@ const quickReplies = computed(() =>
     ? detectQuickReplies(lastPromptTail.value)
     : []
 )
+
+const detectedSecret = ref<DetectedSecret | null>(null)
+const vaultSaveStatus = ref('')
+
+async function saveDetectedSecretToVault() {
+  const sec = detectedSecret.value
+  if (!sec) return
+  const rawCwd = (props.pane.cwd || '').replace(/[/\\]+$/, '')
+  const project = rawCwd.split(/[/\\]/).filter(Boolean).pop() || 'default'
+  try {
+    const existingRes = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/vault'))
+    const existingData = await existingRes.json()
+    const currentEntries =
+      existingData?.ok && existingData?.projects?.[project] && typeof existingData.projects[project] === 'object'
+        ? { ...existingData.projects[project] }
+        : {}
+    currentEntries[sec.key] = sec.value
+
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/vault'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, entries: currentEntries }),
+    })
+    const data = await res.json()
+    if (data?.ok) {
+      vaultSaveStatus.value = `Saved ${sec.key} to ${project}`
+      setTimeout(() => {
+        detectedSecret.value = null
+        vaultSaveStatus.value = ''
+      }, 1800)
+    }
+  } catch {}
+}
 
 function sendQuickReply(seq: string) {
   quickRepliesDismissed.value = true
@@ -176,6 +209,11 @@ function finalizeActiveBlock(forcedStatus?: 'error' | 'done' | 'success', exitCo
 function recordSubmittedCommand(rawCmd: string) {
   const cmd = rawCmd.trim()
   if (!cmd) return
+  const sec = detectSecretAssignment(cmd)
+  if (sec) {
+    detectedSecret.value = sec
+    vaultSaveStatus.value = ''
+  }
   finalizeActiveBlock()
   const id = `blk-${Date.now()}-${Math.floor(Math.random() * 1000)}`
   commandBlocks.value.push({
@@ -761,6 +799,13 @@ onMounted(async () => {
         }
         if (visible.length > 0) {
           lastPromptTail.value = `${lastPromptTail.value}\n${visible}`.slice(-800)
+          if (!detectedSecret.value) {
+            const sec = detectSecretAssignment(visible)
+            if (sec) {
+              detectedSecret.value = sec
+              vaultSaveStatus.value = ''
+            }
+          }
         }
         if (payload.data?.includes('\x07')) {
           quickRepliesDismissed.value = false
@@ -1256,6 +1301,34 @@ async function pasteLatestFromDeskClipboard() {
         @pointerdown.capture="handleFocus"
         @focusin="gridStore.setFocused(pane.id)"
       ></div>
+
+      <!-- Secret Detected -> Save to Vault Pill -->
+      <div
+        v-if="detectedSecret"
+        class="absolute top-2 right-2.5 z-20 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/40 bg-card/95 px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-sm max-w-[92%]"
+        @pointerdown.prevent.stop
+        @click.stop
+      >
+        <span class="font-mono font-medium text-foreground">{{ detectedSecret.key }}</span>
+        <span class="font-mono text-[10px] text-muted-foreground">({{ detectedSecret.maskedPreview }})</span>
+        <span v-if="vaultSaveStatus" class="text-emerald-500 font-medium">{{ vaultSaveStatus }}</span>
+        <button
+          v-else
+          type="button"
+          @click.stop="saveDetectedSecretToVault"
+          class="px-2 py-0.5 rounded bg-primary text-primary-foreground text-[10px] font-medium hover:opacity-90"
+        >
+          Save to Vault
+        </button>
+        <button
+          type="button"
+          @click.stop="detectedSecret = null; vaultSaveStatus = ''"
+          title="Dismiss"
+          class="px-1 text-muted-foreground hover:text-foreground"
+        >
+          ×
+        </button>
+      </div>
 
       <!-- Floating Quick-Reply Chips on Agent Prompts -->
       <div

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectQuickReplies, parseShellSequences } from './useShellIntegration'
+import { detectQuickReplies, detectSecretAssignment, parseShellSequences } from './useShellIntegration'
 
 describe('parseShellSequences', () => {
   it('parses OSC 133 prompt, command, and exit code sequences', () => {
@@ -35,5 +35,20 @@ describe('detectQuickReplies', () => {
   it('returns numbered TUI chips when 1/2/3 menu options are present', () => {
     const opts = detectQuickReplies('Allow tool?\n1. Yes\n2. Yes, always\n3. No')
     expect(opts.map((o) => o.label)).toEqual(['1', '2', '3', '↑', '↓', 'Enter', 'Esc', 'Abort ^C'])
+  })
+})
+
+describe('detectSecretAssignment', () => {
+  it('detects KEY=VALUE secret assignments and standalone API tokens', () => {
+    const env = detectSecretAssignment('export OPENAI_API_KEY=sk-proj-1234567890abcdef')
+    expect(env?.key).toBe('OPENAI_API_KEY')
+    expect(env?.value).toBe('sk-proj-1234567890abcdef')
+    expect(env?.maskedPreview).toBe('sk-p…cdef')
+
+    const gh = detectSecretAssignment('token: ghp_1234567890abcdef1234')
+    expect(gh?.key).toBe('GITHUB_TOKEN')
+    expect(gh?.value).toBe('ghp_1234567890abcdef1234')
+
+    expect(detectSecretAssignment('API_KEY=[REDACTED]')).toBeNull()
   })
 })

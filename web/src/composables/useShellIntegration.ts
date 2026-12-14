@@ -97,3 +97,48 @@ export function detectQuickReplies(tailText: string): QuickReplyOption[] {
     { label: 'Abort ^C', seq: '\x03', variant: 'danger' },
   ]
 }
+
+export interface DetectedSecret {
+  key: string
+  value: string
+  maskedPreview: string
+}
+
+function maskPreview(val: string): string {
+  if (val.length <= 8) return '••••'
+  return `${val.slice(0, 4)}…${val.slice(-4)}`
+}
+
+export function detectSecretAssignment(text: string): DetectedSecret | null {
+  if (!text || text.includes('[REDACTED]')) return null
+
+  const assignMatch = text.match(
+    /(?:^|[\s;])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_KEY|_KEY))=([^\s'"]+|'[^']+'|"[^"]+")/i
+  )
+  if (assignMatch) {
+    const key = assignMatch[1].toUpperCase()
+    const rawVal = assignMatch[2].replace(/^['"]|['"]$/g, '').trim()
+    if (rawVal.length >= 8 && !rawVal.startsWith('$') && rawVal !== '[REDACTED]') {
+      return { key, value: rawVal, maskedPreview: maskPreview(rawVal) }
+    }
+  }
+
+  const tokenMatch = text.match(
+    /\b((?:sk-ant-|sk-proj-|sk-|ghp_|gho_|ghu_|glpat-|AIza|xoxb-|xoxp-)[A-Za-z0-9_\-]{12,})\b/
+  )
+  if (tokenMatch) {
+    const val = tokenMatch[1]
+    const key = val.startsWith('gh')
+      ? 'GITHUB_TOKEN'
+      : val.startsWith('glpat-')
+        ? 'GITLAB_TOKEN'
+        : val.startsWith('xox')
+          ? 'SLACK_TOKEN'
+          : val.startsWith('AIza')
+            ? 'GOOGLE_API_KEY'
+            : 'API_KEY'
+    return { key, value: val, maskedPreview: maskPreview(val) }
+  }
+
+  return null
+}
