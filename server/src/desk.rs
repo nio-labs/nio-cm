@@ -419,6 +419,42 @@ pub async fn desk_info_handler(headers: HeaderMap, Query(query): Query<TokenQuer
     Json(desk_info_json(server_port())).into_response()
 }
 
+pub fn build_mobile_pair_payload(port: u16) -> Value {
+    let (tailscale_ws, _) = discover_tailscale(port);
+    let host = local_hostname();
+    let local_base = format!("http://{host}:{port}");
+    let base_http = tailscale_ws
+        .as_deref()
+        .map(|ws| {
+            ws.replacen("wss://", "https://", 1)
+                .replacen("ws://", "http://", 1)
+                .trim_end_matches("/ws")
+                .to_string()
+        })
+        .unwrap_or_else(|| local_base.clone());
+
+    let tok = auth_token();
+    let url = match tok {
+        Some(t) if !t.is_empty() => format!("{base_http}/?token={t}"),
+        _ => format!("{base_http}/"),
+    };
+    let ws_base = tailscale_ws.unwrap_or_else(|| format!("ws://{host}:{port}/ws"));
+    json!({
+        "ok": true,
+        "url": url,
+        "ws_url": ws_base,
+        "tailscale": base_http != local_base,
+        "token_included": tok.is_some_and(|t| !t.is_empty()),
+    })
+}
+
+pub async fn desk_pair_handler(headers: HeaderMap, Query(query): Query<TokenQuery>) -> Response {
+    if !is_authorized(&headers, Some(&query)) {
+        return unauthorized_response();
+    }
+    Json(build_mobile_pair_payload(server_port())).into_response()
+}
+
 pub fn random_hex_16() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::getrandom(&mut bytes).is_err() {
@@ -477,5 +513,15 @@ mod tests {
         let tok = generate_pairing_token();
         assert!(tok.starts_with("niocm_"));
         assert!(tok.len() > 12);
+    }
+
+    #[test]
+    fn mobile_pair_payload_contains_valid_urls() {
+        let payload = build_mobile_pair_payload(1422);
+        assert_eq!(payload["ok"], true);
+        let url = payload["url"].as_str().unwrap_or_default();
+        assert!(url.starts_with("http://") || url.starts_with("https://"));
+        let ws_url = payload["ws_url"].as_str().unwrap_or_default();
+        assert!(ws_url.starts_with("ws://") || ws_url.starts_with("wss://"));
     }
 }

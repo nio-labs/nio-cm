@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { renderSVG } from 'uqr'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useGridStore, MAX_PANES } from '../../stores/gridStore'
 import { useSettingsStore, type DeskOs } from '../../stores/settingsStore'
@@ -140,6 +141,43 @@ interface DiagnosticsReport {
 const diagnosticsLoading = ref(false)
 const diagnosticsError = ref('')
 const diagnosticsReport = ref<DiagnosticsReport | null>(null)
+
+const qrPairUrl = ref('')
+const qrPairSvg = ref('')
+const qrPairTailscale = ref(false)
+const qrPairTokenIncluded = ref(false)
+const qrPairLoading = ref(false)
+const qrPairCopied = ref(false)
+
+async function loadMobilePairQr() {
+  qrPairLoading.value = true
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/desk/pair'))
+    const data = await res.json()
+    const url = data?.ok && data?.url ? String(data.url) : window.location.href
+    qrPairUrl.value = url
+    qrPairTailscale.value = Boolean(data?.tailscale)
+    qrPairTokenIncluded.value = Boolean(data?.token_included)
+    qrPairSvg.value = renderSVG(url, { ecc: 'M', border: 2 })
+  } catch {
+    const fallback = window.location.href
+    qrPairUrl.value = fallback
+    qrPairSvg.value = renderSVG(fallback, { ecc: 'M', border: 2 })
+  } finally {
+    qrPairLoading.value = false
+  }
+}
+
+async function copyMobilePairUrl() {
+  if (!qrPairUrl.value) return
+  try {
+    await navigator.clipboard.writeText(qrPairUrl.value)
+    qrPairCopied.value = true
+    setTimeout(() => {
+      qrPairCopied.value = false
+    }, 1500)
+  } catch {}
+}
 
 async function runDiagnostics() {
   diagnosticsLoading.value = true
@@ -536,6 +574,36 @@ function saveEdit() {
 
             <!-- Tab 5: Sync (Export / Import) -->
             <div v-else class="space-y-4">
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Pair Mobile (QR Code)</p>
+                    <p class="text-[11px] text-muted-foreground">Scan on your phone to open the Mobile Pane Deck and supervise running agents.</p>
+                  </div>
+                  <Button variant="outline" size="sm" :disabled="qrPairLoading" @click="loadMobilePairQr">
+                    {{ qrPairLoading ? 'Generating...' : qrPairSvg ? 'Refresh QR' : 'Show QR' }}
+                  </Button>
+                </div>
+                <div v-if="qrPairSvg" class="flex flex-col sm:flex-row items-center gap-3 pt-1">
+                  <div
+                    class="w-32 h-32 p-1.5 rounded-lg bg-white border border-border shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                    v-html="qrPairSvg"
+                  ></div>
+                  <div class="min-w-0 flex-1 space-y-2 w-full">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" class="text-[9px]">{{ qrPairTailscale ? 'Tailscale' : 'Local / LAN' }}</Badge>
+                      <Badge v-if="qrPairTokenIncluded" variant="secondary" class="text-[9px]">Token Included</Badge>
+                    </div>
+                    <div class="px-2 py-1.5 rounded border border-border bg-background text-[10px] font-mono break-all text-foreground">
+                      {{ qrPairUrl }}
+                    </div>
+                    <Button variant="outline" size="sm" @click="copyMobilePairUrl">
+                      {{ qrPairCopied ? 'Copied URL!' : 'Copy Pairing URL' }}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
                 <p class="font-medium text-foreground">Export Settings &amp; Desks</p>
                 <p class="text-[11px] text-muted-foreground">Copy or download your agent, shell, theme, and Multi-Desk configuration to move to another machine.</p>

@@ -190,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/mcp", post(mcp_auth_handler))
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))
+        .route("/api/desk/pair", get(desk::desk_pair_handler))
         .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
         .route("/api/diagnostics", get(doctor::diagnostics_handler))
         .route(
