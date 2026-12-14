@@ -114,7 +114,47 @@ const discoveredPeers = ref<DiscoveredPeer[]>([])
 const scanningPeers = ref(false)
 const pairingPeerId = ref<string | null>(null)
 
+interface SshHostEntry {
+  host: string
+  hostname?: string
+  user?: string
+  port?: number
+  identity_file?: string
+}
+const sshHosts = ref<SshHostEntry[]>([])
+const loadingSshHosts = ref(false)
+
+async function loadSshHosts() {
+  loadingSshHosts.value = true
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/ssh/hosts'))
+    const data = await res.json()
+    if (data?.ok && Array.isArray(data.hosts)) {
+      sshHosts.value = data.hosts
+    }
+  } catch (_) {}
+  finally {
+    loadingSshHosts.value = false
+  }
+}
+
+function openSshHost(host: string, upgradeToDesk: boolean) {
+  const safeHost = host.trim()
+  if (!safeHost) return
+  const title = upgradeToDesk ? `Upgrade ${safeHost}` : `ssh ${safeHost}`
+  const pane = gridStore.addShellPane(title, undefined, 'local')
+  showAddDeskModal.value = false
+  if (!pane) return
+  const cmd = upgradeToDesk
+    ? `ssh -t ${safeHost} "curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash -s -- --cli && niocm --pair"`
+    : `ssh ${safeHost}`
+  setTimeout(() => {
+    ws.sendCommand('pty_write', { sessionId: pane.sessionId, data: `${cmd}\r` }, 'local')
+  }, 600)
+}
+
 async function scanDiscoverablePeers() {
+  loadSshHosts()
   scanningPeers.value = true
   deskError.value = ''
   try {
@@ -636,6 +676,45 @@ function saveEdit() {
               placeholder='{"name":"macbook","url":"ws://...","token":"niocm_..."}'
               class="min-w-0 flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/30 text-foreground text-[11px] font-mono outline-none focus:border-primary"
             />
+          </div>
+        </div>
+
+        <div v-if="sshHosts.length || loadingSshHosts" class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="block font-medium text-foreground">~/.ssh/config Hosts</label>
+            <span v-if="loadingSshHosts" class="text-[10px] text-muted-foreground">Reading...</span>
+          </div>
+          <div class="max-h-28 overflow-y-auto rounded-md border border-border bg-muted/20 p-1 space-y-1">
+            <div
+              v-for="h in sshHosts"
+              :key="h.host"
+              class="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] hover:bg-muted/60"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="truncate font-medium text-foreground">{{ h.host }}</div>
+                <div class="truncate text-[10px] text-muted-foreground font-mono">
+                  {{ h.user ? `${h.user}@` : '' }}{{ h.hostname || h.host }}{{ h.port ? `:${h.port}` : '' }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  @click="openSshHost(h.host, false)"
+                  class="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-foreground hover:bg-muted"
+                  title="Open raw SSH session in a local pane"
+                >
+                  Open SSH
+                </button>
+                <button
+                  type="button"
+                  @click="openSshHost(h.host, true)"
+                  class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/25"
+                  title="Install niocm CLI over SSH and print pairing info"
+                >
+                  Upgrade to Desk
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

@@ -164,6 +164,74 @@ pub async fn download_file_handler(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FileTreeQuery {
+    pub token: Option<String>,
+    pub cwd: String,
+    pub q: Option<String>,
+    pub limit: Option<usize>,
+}
+
+fn walk_tree(base: &Path, cur: &Path, depth: usize, q: &str, limit: usize, out: &mut Vec<String>) {
+    if depth > 5 || out.len() >= limit {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(cur) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+
+    for entry in entries {
+        if out.len() >= limit {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(
+            name.as_str(),
+            ".git" | "node_modules" | "target" | "dist" | ".venv" | "__pycache__"
+        ) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk_tree(base, &path, depth + 1, q, limit, out);
+        } else if path.is_file() {
+            if let Ok(rel) = path.strip_prefix(base) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if q.is_empty() || rel_str.to_lowercase().contains(q) {
+                    out.push(rel_str);
+                }
+            }
+        }
+    }
+}
+
+pub async fn list_file_tree_handler(
+    headers: HeaderMap,
+    Query(query): Query<FileTreeQuery>,
+) -> Response {
+    let token_q = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&token_q)) {
+        return desk::unauthorized_response();
+    }
+    let root = Path::new(query.cwd.trim());
+    if !root.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Working directory does not exist" })),
+        )
+            .into_response();
+    }
+    let q = query.q.as_deref().unwrap_or("").trim().to_lowercase();
+    let limit = query.limit.unwrap_or(400).clamp(1, 1000);
+    let mut files = Vec::new();
+    walk_tree(root, root, 0, &q, limit, &mut files);
+    Json(json!({ "ok": true, "files": files })).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

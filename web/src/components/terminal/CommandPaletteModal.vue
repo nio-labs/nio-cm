@@ -31,6 +31,7 @@ const emit = defineEmits<{
   (e: 'openPipelines'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSnippets', tab: 'snippets' | 'context'): void
+  (e: 'openQuickSearch', mode: 'files' | 'history'): void
   (e: 'openSettings'): void
 }>()
 
@@ -167,6 +168,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Spawn Shell Pane',
       subtitle: 'Alt+Shift+N',
       run: () => { gridStore.addShellPane() },
+    },
+    {
+      id: 'act-quick-files',
+      category: 'Action',
+      title: 'Find File in Workspace (Ctrl+P)',
+      subtitle: 'Fuzzy search active Desk directory and open in Editor',
+      run: () => emit('openQuickSearch', 'files'),
+    },
+    {
+      id: 'act-quick-history',
+      category: 'Action',
+      title: 'Search Command History Across Desks (Ctrl+H)',
+      subtitle: 'Recall & re-run commands from any Desk',
+      run: () => emit('openQuickSearch', 'history'),
     },
     {
       id: 'act-memory',

@@ -25,6 +25,7 @@ const LayoutProfilesModal = defineAsyncComponent(() => import('../terminal/Layou
 const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRulesModal.vue'))
 const PipelineRunnerModal = defineAsyncComponent(() => import('../terminal/PipelineRunnerModal.vue'))
 const SnippetsContextModal = defineAsyncComponent(() => import('../terminal/SnippetsContextModal.vue'))
+const QuickSearchModal = defineAsyncComponent(() => import('../terminal/QuickSearchModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -63,6 +64,19 @@ function openSnippets(tab: 'snippets' | 'context') {
   showSnippetsModal.value = true
 }
 const showCommandPalette = ref(false)
+const showQuickSearch = ref(false)
+const quickSearchMode = ref<'files' | 'history'>('files')
+
+function openQuickSearch(mode: 'files' | 'history') {
+  quickSearchMode.value = mode
+  showCommandPalette.value = false
+  showQuickSearch.value = true
+}
+
+function handleQuickOpenFile(path: string, deskId: string) {
+  showQuickSearch.value = false
+  window.dispatchEvent(new CustomEvent('nio:open-file', { detail: { path, deskId } }))
+}
 
 function openTools(tab: 'worktrees' | 'vault' | 'cron') {
   toolsInitialTab.value = tab
@@ -72,9 +86,17 @@ function openTools(tab: 'worktrees' | 'vault' | 'cron') {
 const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sharing' | 'sync'>('agent')
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return
+  const key = ev.key.toLowerCase()
+  if (key === 'k') {
     ev.preventDefault()
     showCommandPalette.value = !showCommandPalette.value
+  } else if (key === 'p') {
+    ev.preventDefault()
+    openQuickSearch('files')
+  } else if (key === 'h') {
+    ev.preventDefault()
+    openQuickSearch('history')
   }
 }
 
@@ -856,7 +878,14 @@ function saveEdit() {
       @openAlerts="showAlertsModal = true"
       @openPipelines="showPipelinesModal = true"
       @openTools="openTools"
+      @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
+    />
+    <QuickSearchModal
+      v-if="showQuickSearch"
+      :initialMode="quickSearchMode"
+      @close="showQuickSearch = false"
+      @openFile="handleQuickOpenFile"
     />
   </header>
 </template>

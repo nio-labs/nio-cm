@@ -504,6 +504,72 @@ pub fn print_pair_info(port: u16, configured_token: Option<String>) {
     println!("    NIOCM_TOKEN={token} niocm --port {port}");
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct SshHostEntry {
+    pub host: String,
+    pub hostname: String,
+    pub user: String,
+    pub port: u16,
+}
+
+pub fn parse_ssh_config(raw: &str) -> Vec<SshHostEntry> {
+    let mut hosts = Vec::new();
+    let mut current: Option<SshHostEntry> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(key) = parts.next() else {
+            continue;
+        };
+        let rest = parts.collect::<Vec<_>>().join(" ");
+        if key.eq_ignore_ascii_case("Host") {
+            if let Some(prev) = current.take() {
+                hosts.push(prev);
+            }
+            let first = rest.split_whitespace().next().unwrap_or("");
+            if !first.is_empty() && !first.contains('*') && !first.contains('?') {
+                current = Some(SshHostEntry {
+                    host: first.to_string(),
+                    hostname: first.to_string(),
+                    user: String::new(),
+                    port: 22,
+                });
+            }
+        } else if let Some(cur) = current.as_mut() {
+            if key.eq_ignore_ascii_case("HostName") && !rest.is_empty() {
+                cur.hostname = rest;
+            } else if key.eq_ignore_ascii_case("User") && !rest.is_empty() {
+                cur.user = rest;
+            } else if key.eq_ignore_ascii_case("Port") {
+                if let Ok(p) = rest.parse::<u16>() {
+                    cur.port = p;
+                }
+            }
+        }
+    }
+    if let Some(last) = current.take() {
+        hosts.push(last);
+    }
+    hosts
+}
+
+pub async fn ssh_hosts_handler(headers: HeaderMap, Query(query): Query<TokenQuery>) -> Response {
+    if !is_authorized(&headers, Some(&query)) {
+        return unauthorized_response();
+    }
+    let hosts = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .and_then(|h| std::fs::read_to_string(h.join(".ssh").join("config")).ok())
+        .map(|raw| parse_ssh_config(&raw))
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "hosts": hosts })).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -523,5 +589,16 @@ mod tests {
         assert!(url.starts_with("http://") || url.starts_with("https://"));
         let ws_url = payload["ws_url"].as_str().unwrap_or_default();
         assert!(ws_url.starts_with("ws://") || ws_url.starts_with("wss://"));
+    }
+
+    #[test]
+    fn parse_ssh_config_skips_wildcards_and_reads_hosts() {
+        let sample = "Host *\n  ServerAliveInterval 60\n\nHost prod-box\n  HostName 10.0.0.5\n  User ubuntu\n  Port 2222\n";
+        let hosts = parse_ssh_config(sample);
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].host, "prod-box");
+        assert_eq!(hosts[0].hostname, "10.0.0.5");
+        assert_eq!(hosts[0].user, "ubuntu");
+        assert_eq!(hosts[0].port, 2222);
     }
 }

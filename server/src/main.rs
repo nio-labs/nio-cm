@@ -6,6 +6,7 @@ mod discovery;
 mod doctor;
 mod files;
 mod handoff;
+mod history;
 mod memory;
 mod nio_setup;
 mod pty;
@@ -303,6 +304,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/memory/recall", post(memory::recall_memory_handler))
         .route("/api/memory/capture", post(memory::capture_pane_handler))
+        .route("/api/ssh/hosts", get(desk::ssh_hosts_handler))
+        .route(
+            "/api/history",
+            get(history::list_history_handler)
+                .post(history::record_history_handler)
+                .delete(history::clear_history_handler),
+        )
+        .route("/api/files/tree", get(files::list_file_tree_handler))
         .route(
             "/api/files",
             get(files::download_file_handler)

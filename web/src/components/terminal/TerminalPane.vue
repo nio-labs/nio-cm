@@ -321,6 +321,19 @@ function recordSubmittedCommand(rawCmd: string) {
     commandBlocks.value.shift()
   }
   activeBlockId = id
+
+  // Persist to Cross-Desk Command History (Ctrl+H)
+  fetch(deskStore.deskHttpUrl('local', '/api/history'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      command: cmd,
+      cwd: props.pane.cwd || '~',
+      desk_id: activeDeskId.value,
+      desk_name: deskStore.desks.find((d) => d.id === activeDeskId.value)?.name || activeDeskId.value,
+      status: 'running',
+    }),
+  }).catch(() => {})
 }
 
 async function handleRerunBlock(command: string, targetDeskId?: string) {
@@ -1114,7 +1127,14 @@ onMounted(async () => {
 
   resizeObserver.observe(terminalEl.value)
   window.addEventListener('nio:focus-pane', handleFocusPaneEvent as EventListener)
+  window.addEventListener('nio:open-file', handleOpenFileEvent as EventListener)
 })
+
+function handleOpenFileEvent(ev: CustomEvent<{ path?: string; deskId?: string; line?: number }>) {
+  if (!isFocused.value || !ev.detail?.path) return
+  if (ev.detail.deskId && ev.detail.deskId !== activeDeskId.value) return
+  openFileOrEditor(ev.detail.path, ev.detail.line)
+}
 
 function handleFocusPaneEvent(ev: CustomEvent<{ paneId?: string }>) {
   if (ev.detail?.paneId === props.pane.id) {
@@ -1126,6 +1146,7 @@ onUnmounted(() => {
   queueStore.removePaneStatus(props.pane.id)
   window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
   window.removeEventListener('nio:focus-pane', handleFocusPaneEvent as EventListener)
+  window.removeEventListener('nio:open-file', handleOpenFileEvent as EventListener)
   if (statusTimer) clearTimeout(statusTimer)
   if (pendingWriteRaf !== null) {
     cancelAnimationFrame(pendingWriteRaf)
