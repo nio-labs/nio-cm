@@ -144,12 +144,35 @@ fn check_tailscale() -> DiagnosticCheck {
     }
 }
 
+fn check_docker() -> DiagnosticCheck {
+    match Command::new("docker").arg("--version").output() {
+        Ok(out) if out.status.success() => {
+            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            DiagnosticCheck {
+                name: "docker",
+                status: "ok",
+                detail: if ver.is_empty() {
+                    "docker available".to_string()
+                } else {
+                    ver
+                },
+            }
+        }
+        _ => DiagnosticCheck {
+            name: "docker",
+            status: "warn",
+            detail: "docker not found (Sandbox Desks unavailable)".to_string(),
+        },
+    }
+}
+
 pub fn run_diagnostics(token_override: Option<bool>) -> DiagnosticsReport {
     let token_configured = token_override.unwrap_or_else(desk::auth_required);
     let checks = vec![
         check_pty(),
         check_agents(),
         check_git(),
+        check_docker(),
         check_storage(),
         check_auth(token_configured),
         check_tailscale(),
@@ -218,7 +241,15 @@ mod tests {
         let names: Vec<&str> = report.checks.iter().map(|c| c.name).collect();
         assert_eq!(
             names,
-            vec!["pty", "agents", "git", "storage", "auth", "tailscale"]
+            vec![
+                "pty",
+                "agents",
+                "git",
+                "docker",
+                "storage",
+                "auth",
+                "tailscale"
+            ]
         );
         for check in &report.checks {
             assert!(matches!(check.status, "ok" | "warn" | "error"));

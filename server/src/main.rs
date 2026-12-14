@@ -7,6 +7,7 @@ mod handoff;
 mod memory;
 mod nio_setup;
 mod pty;
+mod sandbox;
 mod share;
 mod storage;
 mod toolpacks;
@@ -198,6 +199,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(clipboard::list_clipboard_handler)
                 .post(clipboard::push_clipboard_handler)
                 .delete(clipboard::clear_clipboard_handler),
+        )
+        .route(
+            "/api/sandboxes",
+            get(sandbox::list_sandboxes_handler).post(sandbox::create_sandbox_handler),
+        )
+        .route(
+            "/api/sandboxes/:id",
+            axum::routing::delete(sandbox::destroy_sandbox_handler),
         )
         .route("/api/diagnostics", get(doctor::diagnostics_handler))
         .route(

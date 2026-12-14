@@ -164,6 +164,103 @@ function removeRemoteDesk(id: string) {
   deskStore.removeDesk(id)
 }
 
+interface SandboxItem {
+  id: string
+  name: string
+  container_name: string
+  image: string
+  port: number
+  ws_url: string
+  token: string
+  host_desk: string
+}
+
+const showSandboxModal = ref(false)
+const sandboxHostDeskId = ref('local')
+const sandboxName = ref('')
+const sandboxImage = ref('ghcr.io/nio-labs/nio-cm:latest')
+const sandboxMountCwd = ref('')
+const sandboxReadOnly = ref(false)
+const sandboxMemoryMb = ref(1024)
+const sandboxCpus = ref(2)
+const sandboxLoading = ref(false)
+const sandboxError = ref('')
+const activeSandboxes = ref<SandboxItem[]>([])
+
+async function loadSandboxes() {
+  sandboxError.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(sandboxHostDeskId.value, '/api/sandboxes'))
+    const data = await res.json()
+    if (data?.ok && Array.isArray(data.sandboxes)) {
+      activeSandboxes.value = data.sandboxes
+    }
+  } catch {
+    activeSandboxes.value = []
+  }
+}
+
+function openSandboxModal() {
+  const focused = gridStore.activePanes.find((p) => p.id === gridStore.focusedPaneId) || gridStore.activePanes[0]
+  sandboxMountCwd.value = focused?.cwd && focused.cwd !== '~' ? focused.cwd : ''
+  sandboxError.value = ''
+  showSandboxModal.value = true
+  void loadSandboxes()
+}
+
+async function launchSandboxDesk() {
+  sandboxLoading.value = true
+  sandboxError.value = ''
+  try {
+    const isRemoteHost = sandboxHostDeskId.value !== 'local'
+    const res = await fetch(deskStore.deskHttpUrl(sandboxHostDeskId.value, '/api/sandboxes'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: sandboxName.value.trim() || null,
+        image: sandboxImage.value.trim() || null,
+        mount_cwd: sandboxMountCwd.value.trim() || null,
+        read_only_mount: sandboxReadOnly.value,
+        memory_mb: sandboxMemoryMb.value || null,
+        cpus: sandboxCpus.value || null,
+        expose_lan: isRemoteHost,
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok || !data?.sandbox) {
+      throw new Error(data?.error || `HTTP ${res.status}`)
+    }
+    const sbx = data.sandbox as SandboxItem
+    const added = deskStore.addDesk({
+      name: sbx.name,
+      url: sbx.ws_url,
+      token: sbx.token,
+    })
+    ws.connect(added.id)
+    sandboxName.value = ''
+    showSandboxModal.value = false
+  } catch (err: any) {
+    sandboxError.value = err?.message || 'Failed to launch sandbox'
+  } finally {
+    sandboxLoading.value = false
+  }
+}
+
+async function destroySandbox(sbx: SandboxItem) {
+  try {
+    await fetch(
+      deskStore.deskHttpUrl(sandboxHostDeskId.value, `/api/sandboxes/${encodeURIComponent(sbx.id)}`),
+      { method: 'DELETE' }
+    )
+    const matchingDesk = deskStore.desks.find((d) => d.url === sbx.ws_url)
+    if (matchingDesk && !matchingDesk.isLocal) {
+      ws.disconnect(matchingDesk.id)
+      deskStore.removeDesk(matchingDesk.id)
+    }
+    await loadSandboxes()
+  } catch {}
+}
+
 const isCollapsed = ref(localStorage.getItem('niocm_sidebar_collapsed') === 'true')
 watch(isCollapsed, (collapsed) => {
   localStorage.setItem('niocm_sidebar_collapsed', String(collapsed))
@@ -323,16 +420,27 @@ function saveEdit() {
           <span class="text-[10px] font-medium text-muted-foreground uppercase tracking-[0.14em]">
             Desks
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            @click.stop="showAddDeskModal = true"
-            class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px] gap-0.5"
-            title="Add remote Desk (Tailscale, Cloudflared, Railway, LAN)"
-          >
-            <HugeiconsIcon :icon="Add01Icon" class="w-2.5 h-2.5" />
-            Add
-          </Button>
+          <div class="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              @click.stop="openSandboxModal"
+              class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px]"
+              title="Launch ephemeral Docker Sandbox Desk on any Desk"
+            >
+              Sandbox
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              @click.stop="showAddDeskModal = true"
+              class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px] gap-0.5"
+              title="Add remote Desk (Tailscale, Cloudflared, Railway, LAN)"
+            >
+              <HugeiconsIcon :icon="Add01Icon" class="w-2.5 h-2.5" />
+              Add
+            </Button>
+          </div>
         </div>
 
         <div class="space-y-0.5">
@@ -481,6 +589,100 @@ function saveEdit() {
       <template #footer>
         <Button variant="ghost" size="sm" @click="showAddDeskModal = false">Cancel</Button>
         <Button variant="default" size="sm" @click="submitAddDesk">Connect Desk</Button>
+      </template>
+    </AppModal>
+
+    <AppModal
+      v-if="showSandboxModal"
+      title="Launch Sandbox Desk"
+      description="Spin up an ephemeral Docker NioCM container on any connected Desk."
+      @close="showSandboxModal = false"
+    >
+      <template #icon><HugeiconsIcon :icon="LaptopAddIcon" class="w-4 h-4" /></template>
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <label class="block font-medium text-foreground">Host Desk (runs Docker)</label>
+            <select
+              v-model="sandboxHostDeskId"
+              @change="loadSandboxes"
+              class="w-full h-9 rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:border-primary"
+            >
+              <option v-for="d in deskStore.desks" :key="d.id" :value="d.id">
+                {{ d.isLocal && d.hostname ? `${d.hostname} (Local)` : d.name }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="block font-medium text-foreground">Sandbox Name (optional)</label>
+            <input
+              v-model="sandboxName"
+              type="text"
+              placeholder="e.g. Safe Agent Sandbox"
+              class="w-full h-9 px-3 rounded-md border border-border bg-background text-xs outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label class="block font-medium text-foreground">Docker Image</label>
+          <input
+            v-model="sandboxImage"
+            type="text"
+            class="w-full h-9 px-3 rounded-md border border-border bg-background text-xs font-mono outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="space-y-1">
+          <label class="block font-medium text-foreground">Mount Workspace Folder on Host Desk (optional)</label>
+          <input
+            v-model="sandboxMountCwd"
+            type="text"
+            placeholder="/path/to/repo (mounted at /workspace)"
+            class="w-full h-9 px-3 rounded-md border border-border bg-background text-xs font-mono outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-4 text-[11px]">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input v-model="sandboxReadOnly" type="checkbox" class="accent-primary" />
+            <span>Read-only mount</span>
+          </label>
+          <label class="flex items-center gap-1.5">
+            <span>RAM (MB)</span>
+            <input v-model.number="sandboxMemoryMb" type="number" min="256" step="256" class="w-20 h-7 px-2 rounded border border-border bg-background font-mono" />
+          </label>
+          <label class="flex items-center gap-1.5">
+            <span>CPUs</span>
+            <input v-model.number="sandboxCpus" type="number" min="0.5" step="0.5" class="w-16 h-7 px-2 rounded border border-border bg-background font-mono" />
+          </label>
+        </div>
+
+        <div v-if="sandboxError" class="text-[11px] text-destructive">{{ sandboxError }}</div>
+
+        <div v-if="activeSandboxes.length > 0" class="pt-2 border-t border-border/60 space-y-1.5">
+          <p class="text-[11px] font-medium text-muted-foreground">Active Sandboxes on Selected Desk</p>
+          <div
+            v-for="sbx in activeSandboxes"
+            :key="sbx.id"
+            class="flex items-center justify-between gap-2 rounded border border-border/60 bg-muted/30 px-2.5 py-1.5"
+          >
+            <div class="min-w-0">
+              <div class="font-medium text-foreground truncate">{{ sbx.name }}</div>
+              <div class="text-[10px] font-mono text-muted-foreground truncate">{{ sbx.image }} · :{{ sbx.port }}</div>
+            </div>
+            <Button variant="ghost" size="sm" class="h-6 text-[10px] text-destructive shrink-0" @click="destroySandbox(sbx)">
+              Destroy
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <Button variant="ghost" size="sm" @click="showSandboxModal = false">Cancel</Button>
+        <Button variant="default" size="sm" :disabled="sandboxLoading" @click="launchSandboxDesk">
+          {{ sandboxLoading ? 'Launching…' : 'Launch Sandbox' }}
+        </Button>
       </template>
     </AppModal>
 
