@@ -13,8 +13,9 @@ const DeskMemoryModal = defineAsyncComponent(() => import('../terminal/DeskMemor
 const SharedStorageModal = defineAsyncComponent(() => import('../terminal/SharedStorageModal.vue'))
 const DeskToolsModal = defineAsyncComponent(() => import('../terminal/DeskToolsModal.vue'))
 const CommandPaletteModal = defineAsyncComponent(() => import('../terminal/CommandPaletteModal.vue'))
+const DeskClipboardModal = defineAsyncComponent(() => import('../terminal/DeskClipboardModal.vue'))
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon } from '@hugeicons/core-free-icons'
+import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, Copy01Icon } from '@hugeicons/core-free-icons'
 
 const sessionStore = useSessionStore()
 const gridStore = useGridStore()
@@ -28,6 +29,7 @@ const sessionInput = ref<HTMLInputElement | null>(null)
 const showSettingsModal = ref(false)
 const showMemoryModal = ref(false)
 const showStorageModal = ref(false)
+const showClipboardModal = ref(false)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
 const showCommandPalette = ref(false)
@@ -278,6 +280,17 @@ function saveEdit() {
         <span>Shell</span>
       </Button>
 
+
+      <!-- Cross-Desk Clipboard -->
+      <Button
+        variant="ghost"
+        size="icon"
+        @click="showClipboardModal = !showClipboardModal"
+        title="Cross-Desk Clipboard"
+        class="h-7 w-7 text-muted-foreground hover:text-foreground"
+      >
+        <HugeiconsIcon :icon="Copy01Icon" class="w-3.5 h-3.5" />
+      </Button>
 
       <!-- Settings Dialog Button -->
       <Button
@@ -640,6 +653,8 @@ function saveEdit() {
 
     <SharedStorageModal v-if="showStorageModal" @close="showStorageModal = false" />
 
+    <DeskClipboardModal v-if="showClipboardModal" @close="showClipboardModal = false" />
+
     <DeskToolsModal
       v-if="showToolsModal"
       :initialTab="toolsInitialTab"
@@ -651,6 +666,7 @@ function saveEdit() {
       @close="showCommandPalette = false"
       @openMemory="showMemoryModal = true"
       @openStorage="showStorageModal = true"
+      @openClipboard="showClipboardModal = true"
       @openTools="openTools"
       @openSettings="showSettingsModal = true"
     />

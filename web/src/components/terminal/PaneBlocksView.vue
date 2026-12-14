@@ -6,6 +6,9 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
+import AppModal from '../ui/AppModal.vue'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { CommandLineIcon } from '@hugeicons/core-free-icons'
 
 export interface CommandBlock {
   id: string
@@ -123,29 +126,17 @@ async function askAiAboutBlock(block: CommandBlock) {
 </script>
 
 <template>
-  <div class="absolute inset-0 z-30 flex flex-col bg-background/95 backdrop-blur-xs">
-    <div class="flex items-center justify-between gap-2 border-b border-border/70 bg-card/80 px-3 py-1.5">
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-medium text-foreground">Command Blocks</span>
-        <Badge variant="secondary" class="text-[10px]">{{ blocks.length }}</Badge>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <Button
-          v-if="blocks.length > 0"
-          variant="ghost"
-          size="sm"
-          class="h-6 text-[11px] text-muted-foreground"
-          @click="emit('clear')"
-        >
-          Clear
-        </Button>
-        <Button variant="outline" size="sm" class="h-6 text-[11px]" @click="emit('close')">
-          Back to Terminal
-        </Button>
-      </div>
-    </div>
+  <AppModal
+    title="Command Blocks"
+    description="Structured command history with exit codes, duration, and 1-click AI/memory actions."
+    maxWidthClass="max-w-3xl"
+    @close="emit('close')"
+  >
+    <template #icon>
+      <HugeiconsIcon :icon="CommandLineIcon" class="w-4 h-4" />
+    </template>
 
-    <div class="flex-1 overflow-y-auto p-3 space-y-2.5">
+    <div class="max-h-[62vh] overflow-y-auto pr-1 space-y-2.5">
       <div
         v-if="blocks.length === 0"
         class="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground"
@@ -254,5 +245,18 @@ async function askAiAboutBlock(block: CommandBlock) {
         </div>
       </div>
     </div>
-  </div>
+
+    <template #footer>
+      <span class="mr-auto text-[11px] text-muted-foreground">{{ blocks.length }} block(s)</span>
+      <Button
+        v-if="blocks.length > 0"
+        variant="ghost"
+        size="sm"
+        @click="emit('clear')"
+      >
+        Clear
+      </Button>
+      <Button variant="default" size="sm" @click="emit('close')">Close</Button>
+    </template>
+  </AppModal>
 </template>

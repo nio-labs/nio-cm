@@ -20,6 +20,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'openMemory'): void
   (e: 'openStorage'): void
+  (e: 'openClipboard'): void
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSettings'): void
 }>()
@@ -169,6 +170,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Shared Desk Storage (Hub + WebDAV)',
       subtitle: 'Browse, upload, or mount Hub Desk storage',
       run: () => emit('openStorage'),
+    },
+    {
+      id: 'act-clipboard',
+      category: 'Action',
+      title: 'Open Cross-Desk Clipboard',
+      subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
+      run: () => emit('openClipboard'),
     },
     {
       id: 'act-worktrees',

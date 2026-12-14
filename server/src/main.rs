@@ -1,3 +1,4 @@
+mod clipboard;
 mod cron;
 mod desk;
 mod doctor;
@@ -192,6 +193,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/desk/info", get(desk::desk_info_handler))
         .route("/api/desk/pair", get(desk::desk_pair_handler))
         .route("/api/desk/telemetry", get(desk::desk_telemetry_handler))
+        .route(
+            "/api/clipboard",
+            get(clipboard::list_clipboard_handler)
+                .post(clipboard::push_clipboard_handler)
+                .delete(clipboard::clear_clipboard_handler),
+        )
         .route("/api/diagnostics", get(doctor::diagnostics_handler))
         .route(
             "/api/toolpacks",

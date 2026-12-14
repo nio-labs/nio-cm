@@ -983,6 +983,38 @@ async function sendContextToAgent() {
     }, 1500)
   }
 }
+
+async function copySelectionToDeskClipboard() {
+  showPaneMenu.value = false
+  const text = (term?.hasSelection() ? term.getSelection() : collectPaneContext()).trim()
+  if (!text) return
+  const sourceName = deskStore.getDesk(activeDeskId.value).hostname || deskStore.deskLabel(activeDeskId.value)
+  const targets = Array.from(new Set(['local', activeDeskId.value]))
+  for (const deskId of targets) {
+    await fetch(deskStore.deskHttpUrl(deskId, '/api/clipboard'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: text, source_desk: sourceName, mask_secrets: true }),
+    }).catch(() => {})
+  }
+}
+
+async function pasteLatestFromDeskClipboard() {
+  showPaneMenu.value = false
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/clipboard'))
+    const data = await res.json()
+    const latest = Array.isArray(data?.items) ? data.items[0] : null
+    if (latest?.content && props.pane.sessionId) {
+      await ws.sendCommand(
+        'pty_write',
+        { sessionId: props.pane.sessionId, data: latest.content },
+        activeDeskId.value
+      )
+      term?.focus()
+    }
+  } catch {}
+}
 </script>
 
 <template>
@@ -1119,6 +1151,22 @@ async function sendContextToAgent() {
             >
               <HugeiconsIcon :icon="Robot01Icon" class="h-3.5 w-3.5 text-primary" />
               Send to Agent (Alt+S)
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="copySelectionToDeskClipboard"
+            >
+              <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              Copy to Desk Clipboard
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="pasteLatestFromDeskClipboard"
+            >
+              <HugeiconsIcon :icon="ArrowDown01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              Paste Desk Clipboard
             </button>
           </div>
         </div>
