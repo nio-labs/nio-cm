@@ -237,32 +237,6 @@ node_modules/.bin/tauri icon web/public/logo.svg -o src-tauri/icons
 
 ---
 
-## Publishing releases
-
-Push a version tag such as `v0.2.0` to run the release workflow. For a manual
-run, select an existing version tag. The workflow sets the npm package version
-from that tag; the npm launcher downloads binaries from the matching GitHub release.
-Set the repository's `NPM_TOKEN` secret to enable npm publishing.
-
-The same tag also runs `.github/workflows/desktop.yml`, which builds the native
-desktop installers on `ubuntu-24.04`, `windows-latest`, and `macos-latest`
-(x64 + arm64) and attaches them to the draft GitHub release. Without signing
-secrets, macOS builds are ad-hoc signed (fine for testing); set `APPLE_CERTIFICATE`,
-`APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`,
-and `APPLE_TEAM_ID` to sign and notarize for distribution.
-
-Reruns skip npm versions that are already published. If npm reports that the
-version is already staged, the workflow adds a warning and records the pending
-approval in its job summary. The package is **not installable until approved**.
-Sign in to npm as a package maintainer, review the upload in **Staged Packages**,
-and approve it. If the contents are wrong, reject the staged upload before retrying.
-See [npm's staged publishing documentation](https://docs.npmjs.com/cli/v11/commands/npm-stage/).
-
-To publish changed code after a version is public, use a new version tag, such as
-`v0.2.1`, so the npm version and GitHub binary release continue to match.
-
----
-
 ## License
 
 [MIT](LICENSE) © 2026 Nio Labs Team
