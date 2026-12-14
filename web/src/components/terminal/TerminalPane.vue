@@ -11,7 +11,7 @@ import { useDeskStore, deskRoleMeta, inferDeskRole } from '../../stores/deskStor
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useQueueStore } from '../../stores/queueStore'
 import { useWebSocket } from '../../composables/useWebSocket'
-import { detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
+import { detectListeningPorts, detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -56,6 +56,39 @@ const quickReplies = computed(() =>
 
 const detectedSecret = ref<DetectedSecret | null>(null)
 const vaultSaveStatus = ref('')
+const detectedPorts = ref<number[]>([])
+const forwardedPorts = ref<Record<number, number>>({})
+
+async function openOrTunnelPort(port: number) {
+  if (activeDeskId.value === 'local') {
+    window.open(`http://127.0.0.1:${port}`, '_blank', 'noopener')
+    return
+  }
+  const existing = forwardedPorts.value[port]
+  if (existing) {
+    window.open(`http://127.0.0.1:${existing}`, '_blank', 'noopener')
+    return
+  }
+  const desk = deskStore.getDesk(activeDeskId.value)
+  try {
+    const res = await ws.sendCommand<{ local_port?: number }>(
+      'port_forward_start',
+      {
+        deskId: desk.id,
+        remoteUrl: desk.url,
+        token: desk.token,
+        remotePort: port,
+        localPort: port,
+      },
+      'local'
+    )
+    const localPort = res?.local_port || port
+    forwardedPorts.value = { ...forwardedPorts.value, [port]: localPort }
+    window.open(`http://127.0.0.1:${localPort}`, '_blank', 'noopener')
+  } catch {
+    window.open(`http://127.0.0.1:${port}`, '_blank', 'noopener')
+  }
+}
 
 async function saveDetectedSecretToVault() {
   const sec = detectedSecret.value
@@ -834,6 +867,14 @@ onMounted(async () => {
         }
         if (visible.length > 0) {
           lastPromptTail.value = `${lastPromptTail.value}\n${visible}`.slice(-800)
+          const newPorts = detectListeningPorts(visible)
+          if (newPorts.length > 0) {
+            const merged = [...detectedPorts.value]
+            for (const p of newPorts) {
+              if (!merged.includes(p)) merged.push(p)
+            }
+            detectedPorts.value = merged.slice(-3)
+          }
           if (!detectedSecret.value) {
             const sec = detectSecretAssignment(visible)
             if (sec) {
@@ -1485,6 +1526,19 @@ async function pasteLatestFromDeskClipboard() {
             </button>
           </div>
         </div>
+
+        <button
+          v-for="p in detectedPorts"
+          :key="`port-${p}`"
+          type="button"
+          @click.stop="openOrTunnelPort(p)"
+          :title="activeDeskId === 'local' ? `Open http://127.0.0.1:${p}` : forwardedPorts[p] ? `Open forwarded :${forwardedPorts[p]} -> :${p}` : `1-click tunnel :${p} from ${deskStore.deskLabel(activeDeskId)}`"
+          class="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[9px] font-mono leading-none transition-colors"
+          :class="forwardedPorts[p] ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'"
+        >
+          <span>:{{ p }}</span>
+          <span>↗</span>
+        </button>
 
         <button
           type="button"

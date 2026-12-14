@@ -187,3 +187,25 @@ export function findFileLineMatches(lineText: string): FileLineMatch[] {
   }
   return matches
 }
+
+const PORT_PATTERNS: RegExp[] = [
+  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{4,5})\b/gi,
+  /(?:listening|started|running|serving|bound)\s+(?:on|at)\s+(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\*)?:?(\d{4,5})\b/gi,
+  /\bport\s+(\d{4,5})\b/gi,
+]
+
+export function detectListeningPorts(text: string): number[] {
+  if (!text) return []
+  const found = new Set<number>()
+  for (const re of PORT_PATTERNS) {
+    re.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = re.exec(text)) !== null) {
+      const port = Number.parseInt(m[1], 10)
+      if (Number.isFinite(port) && port >= 1024 && port <= 65535 && port !== 1422) {
+        found.add(port)
+      }
+    }
+  }
+  return Array.from(found)
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  detectListeningPorts,
   detectQuickReplies,
   detectSecretAssignment,
   findFileLineMatches,
@@ -69,5 +70,14 @@ describe('findFileLineMatches', () => {
 
   it('ignores URLs and plain timestamps', () => {
     expect(findFileLineMatches('Listening on http://127.0.0.1:1422 at 15:11:31')).toEqual([])
+  })
+})
+
+describe('detectListeningPorts', () => {
+  it('detects dev server and listening ports while ignoring 1422', () => {
+    expect(detectListeningPorts('  ➜  Local:   http://localhost:5174/\nListening on 0.0.0.0:8080')).toEqual([
+      5174, 8080,
+    ])
+    expect(detectListeningPorts('Server running on port 3000 and http://127.0.0.1:1422')).toEqual([3000])
   })
 })
