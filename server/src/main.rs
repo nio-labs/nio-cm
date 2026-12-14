@@ -160,6 +160,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing::info!("Received shutdown signal. Reaping all PTY sessions...");
             let mut mgr = pty_ref.lock().await;
             mgr.kill_all();
+            drop(mgr);
+            sandbox::reap_all_sandboxes().await;
             std::process::exit(0);
         });
     }
@@ -499,6 +501,8 @@ async fn shutdown_handler(
         tracing::info!("Shutdown requested. Reaping all PTY sessions...");
         let mut mgr = state.pty_manager.lock().await;
         mgr.kill_all();
+        drop(mgr);
+        sandbox::reap_all_sandboxes().await;
         std::process::exit(0);
     });
     Json(json!({ "status": "shutting_down" })).into_response()

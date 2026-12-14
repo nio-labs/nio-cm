@@ -909,6 +909,7 @@ onMounted(async () => {
     // Listen for exit
     unbindExit = ws.onEvent('pty_exit', async (payload) => {
       if (payload.sessionId === props.pane.sessionId && term) {
+        paneStatus.value = payload.exitCode === 0 ? 'done' : 'error'
         if (props.pane.shell === 'nio' && nioExitWasInterrupted) {
           const exitedSessionId = payload.sessionId
           nioExitWasInterrupted = false

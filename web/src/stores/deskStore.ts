@@ -5,6 +5,20 @@ import { useSessionStore } from './sessionStore'
 
 const STORAGE_KEY = 'niocm_desks'
 
+export function readLocalDeskToken(): string | undefined {
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get('token')?.trim()
+    if (fromQuery) {
+      sessionStorage.setItem('niocm_local_token', fromQuery)
+      return fromQuery
+    }
+    const cached = sessionStorage.getItem('niocm_local_token')?.trim()
+    return cached || undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function defaultLocalWsUrl(): string {
   const loc = window.location
   if ('__TAURI_INTERNALS__' in window) {
@@ -150,6 +164,7 @@ export const useDeskStore = defineStore('desks', () => {
     name: 'Local',
     url: defaultLocalWsUrl(),
     transport: 'local',
+    token: readLocalDeskToken(),
     role: savedLocalRole,
     isLocal: true,
   })

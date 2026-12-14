@@ -238,6 +238,22 @@ pub async fn destroy_sandbox(id: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+pub async fn reap_all_sandboxes() {
+    let containers: Vec<String> = SANDBOXES
+        .lock()
+        .map(|mut m| m.drain().map(|(_, info)| info.container_name).collect())
+        .unwrap_or_default();
+    if containers.is_empty() {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(move || {
+        for name in containers {
+            let _ = Command::new("docker").args(["rm", "-f", &name]).output();
+        }
+    })
+    .await;
+}
+
 pub async fn list_sandboxes_handler(
     headers: HeaderMap,
     Query(query): Query<desk::TokenQuery>,

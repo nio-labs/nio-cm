@@ -50,4 +50,13 @@ describe('useDeskStore', () => {
     store.setDeskRole('local', 'prod')
     expect(store.getDesk('local').role).toBe('prod')
   })
+
+  it('picks up cached local token into localDesk HTTP URLs', () => {
+    sessionStorage.setItem('niocm_local_token', 'tok_qr_123')
+    setActivePinia(createPinia())
+    const store = useDeskStore()
+    expect(store.getDesk('local').token).toBe('tok_qr_123')
+    expect(store.deskHttpUrl('local', '/api/diagnostics')).toContain('token=tok_qr_123')
+    sessionStorage.removeItem('niocm_local_token')
+  })
 })

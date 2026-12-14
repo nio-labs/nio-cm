@@ -84,7 +84,13 @@ export const useQueueStore = defineStore('queue', () => {
 
   function setPaneStatus(paneId: string, status: PaneRunStatus) {
     paneStatuses.value[paneId] = status
-    if (status === 'done' || status === 'idle') {
+    if (status === 'error') {
+      for (const item of items.value) {
+        if (item.status === 'dispatched' && item.targetPaneId === paneId) {
+          item.status = 'failed'
+        }
+      }
+    } else if (status === 'done' || status === 'idle') {
       for (const item of items.value) {
         if (item.status === 'dispatched' && item.targetPaneId === paneId) {
           item.status = 'done'
