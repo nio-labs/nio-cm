@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useGridStore } from '../../stores/gridStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import TerminalPane from './TerminalPane.vue'
@@ -9,6 +10,14 @@ import { Robot01Icon, CommandLineIcon, AiSparklesIcon } from '@hugeicons/core-fr
 
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
+const isMobile = useMediaQuery('(max-width: 767px)')
+const activeMobilePaneId = computed(() => {
+  const focused = gridStore.focusedPaneId
+  if (focused && gridStore.activePanes.some((p) => p.id === focused)) {
+    return focused
+  }
+  return gridStore.activePanes[0]?.id ?? null
+})
 const gridElement = ref<HTMLElement | null>(null)
 const columnDividerPositions = ref<number[]>([])
 const rowDividerPositions = ref<Array<{ left: number; top: number; width: number }>>([])
@@ -194,6 +203,47 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
             :index="idx" 
           />
         </template>
+      </div>
+    </template>
+
+    <!-- Mobile 1-Pane Deck (< 768px) -->
+    <template v-else-if="isMobile && gridStore.activePanes.length > 0">
+      <div class="flex flex-col w-full h-full min-h-0 gap-1.5">
+        <div class="flex items-center gap-1 overflow-x-auto pb-0.5 shrink-0 no-scrollbar">
+          <button
+            v-for="(pane, idx) in gridStore.activePanes"
+            :key="`mob-tab-${pane.id}`"
+            type="button"
+            @click="gridStore.setFocused(pane.id)"
+            class="px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap border transition-colors shrink-0"
+            :class="
+              pane.id === activeMobilePaneId
+                ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+            "
+          >
+            #{{ pane.sequenceId || idx + 1 }} {{ pane.title }}
+          </button>
+          <button
+            type="button"
+            @click="gridStore.addShellPane()"
+            class="px-2 py-1 rounded-md text-[11px] font-medium border border-dashed border-border text-muted-foreground hover:text-foreground shrink-0"
+            title="New Shell Pane"
+          >
+            +
+          </button>
+        </div>
+
+        <div class="flex-1 min-h-0 w-full relative">
+          <TerminalPane
+            v-for="(pane, idx) in gridStore.activePanes"
+            v-show="pane.id === activeMobilePaneId"
+            :key="pane.id"
+            :pane="pane"
+            :index="idx"
+            class="w-full h-full"
+          />
+        </div>
       </div>
     </template>
 

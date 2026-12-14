@@ -901,6 +901,24 @@ function handleFocus() {
   gridStore.setFocused(props.pane.id)
   term?.focus()
 }
+
+const mobileKeys: Array<{ label: string; seq: string; title: string }> = [
+  { label: 'Esc', seq: '\x1b', title: 'Escape' },
+  { label: 'Tab', seq: '\t', title: 'Tab' },
+  { label: '^C', seq: '\x03', title: 'Ctrl+C (Interrupt)' },
+  { label: '^D', seq: '\x04', title: 'Ctrl+D (EOF)' },
+  { label: '↑', seq: '\x1b[A', title: 'Up Arrow' },
+  { label: '↓', seq: '\x1b[B', title: 'Down Arrow' },
+  { label: '←', seq: '\x1b[D', title: 'Left Arrow' },
+  { label: '→', seq: '\x1b[C', title: 'Right Arrow' },
+  { label: '^L', seq: '\x0c', title: 'Clear Screen' },
+]
+
+function sendMobileKey(seq: string) {
+  if (!props.pane.sessionId) return
+  ws.sendCommand('pty_write', { sessionId: props.pane.sessionId, data: seq }, activeDeskId.value).catch(() => {})
+  term?.focus()
+}
 </script>
 
 <template>
@@ -1085,6 +1103,31 @@ function handleFocus() {
         @pointerdown.capture="handleFocus"
         @focusin="gridStore.setFocused(pane.id)"
       ></div>
+    </div>
+
+    <!-- Mobile Touch Keybar (< 768px) -->
+    <div
+      class="md:hidden flex items-center gap-1 px-1.5 py-1 border-t border-border/70 bg-muted/40 overflow-x-auto shrink-0 select-none"
+      @pointerdown.prevent
+    >
+      <button
+        v-for="k in mobileKeys"
+        :key="k.label"
+        type="button"
+        :title="k.title"
+        @click.stop="sendMobileKey(k.seq)"
+        class="px-2 py-1 rounded border border-border/70 bg-background text-[11px] font-mono text-foreground active:bg-primary/15 shrink-0"
+      >
+        {{ k.label }}
+      </button>
+      <button
+        type="button"
+        @click.stop="showBlocksView = !showBlocksView"
+        class="ml-auto px-2 py-1 rounded border border-border/70 text-[11px] font-medium shrink-0"
+        :class="showBlocksView ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-muted-foreground'"
+      >
+        Blocks
+      </button>
     </div>
 
     <!-- Pane Footer -->
