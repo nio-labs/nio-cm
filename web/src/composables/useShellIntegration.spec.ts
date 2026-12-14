@@ -1,0 +1,27 @@
+import { describe, it, expect } from 'vitest'
+import { parseShellSequences } from './useShellIntegration'
+
+describe('parseShellSequences', () => {
+  it('parses OSC 133 prompt, command, and exit code sequences', () => {
+    const chunk =
+      '\x1b]133;A\x07$ ls\r\n\x1b]133;C\x07file.txt\r\n\x1b]133;D;0\x07\x1b]133;D;2\x1b\\'
+    expect(parseShellSequences(chunk)).toEqual([
+      { type: 'prompt_start' },
+      { type: 'command_start' },
+      { type: 'command_end', exitCode: 0 },
+      { type: 'command_end', exitCode: 2 },
+    ])
+  })
+
+  it('parses OSC 7 file URLs into local paths', () => {
+    const chunk = '\x1b]7;file://myhost/root/nio-labs/nio%20cm\x07'
+    expect(parseShellSequences(chunk)).toEqual([
+      { type: 'cwd', cwd: '/root/nio-labs/nio cm' },
+    ])
+
+    const winChunk = '\x1b]7;file://localhost/C:/Users/dev/project\x1b\\'
+    expect(parseShellSequences(winChunk)).toEqual([
+      { type: 'cwd', cwd: 'C:/Users/dev/project' },
+    ])
+  })
+})

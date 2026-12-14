@@ -10,6 +10,7 @@ import { useGridStore } from '../../stores/gridStore'
 import { useDeskStore } from '../../stores/deskStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
+import { parseShellSequences } from '../../composables/useShellIntegration'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -121,12 +122,29 @@ let typedLineBuffer = ''
 let activeBlockId: string | null = null
 let statusTimer: ReturnType<typeof setTimeout> | null = null
 let runningStartedAt = 0
+let pendingWriteBuffer = ''
+let pendingWriteRaf: number | null = null
 
-function finalizeActiveBlock(forcedStatus?: 'error' | 'done') {
+function scheduleTerminalWrite(text: string) {
+  pendingWriteBuffer += text
+  if (pendingWriteRaf !== null) return
+  pendingWriteRaf = requestAnimationFrame(() => {
+    pendingWriteRaf = null
+    if (!term || !pendingWriteBuffer) return
+    const chunk = pendingWriteBuffer
+    pendingWriteBuffer = ''
+    term.write(chunk)
+  })
+}
+
+function finalizeActiveBlock(forcedStatus?: 'error' | 'done' | 'success', exitCode?: number) {
   if (!activeBlockId) return
   const blk = commandBlocks.value.find((b) => b.id === activeBlockId)
   if (blk && blk.status === 'running') {
     blk.durationMs = Math.max(1, Date.now() - blk.startedAt)
+    if (exitCode !== undefined) {
+      blk.exitCode = exitCode
+    }
     if (forcedStatus) {
       blk.status = forcedStatus
     } else if (/error\[|FAILED|panic:|command not found|not recognized|fatal:/i.test(blk.output)) {
@@ -749,7 +767,21 @@ onMounted(async () => {
         if (props.pane.shell === 'nio' && payload.data.includes('[interrupt] Stopping Nio.')) {
           nioExitWasInterrupted = true
         }
-        term.write(matchNioHeaderToTerminalTheme(payload.data))
+        const shellEvents = parseShellSequences(payload.data)
+        for (const ev of shellEvents) {
+          if (ev.type === 'cwd' && ev.cwd) {
+            gridStore.updatePaneCwd(props.pane.id, ev.cwd)
+          } else if (ev.type === 'command_end') {
+            if (statusTimer) {
+              clearTimeout(statusTimer)
+              statusTimer = null
+            }
+            const failed = ev.exitCode !== undefined && ev.exitCode !== 0
+            finalizeActiveBlock(failed ? 'error' : 'success', ev.exitCode)
+            paneStatus.value = failed ? 'error' : 'idle'
+          }
+        }
+        scheduleTerminalWrite(matchNioHeaderToTerminalTheme(payload.data))
       }
     }, deskId)
 
@@ -853,6 +885,11 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('pointerdown', closeMenuOnOutsidePointer)
   if (statusTimer) clearTimeout(statusTimer)
+  if (pendingWriteRaf !== null) {
+    cancelAnimationFrame(pendingWriteRaf)
+    pendingWriteRaf = null
+  }
+  pendingWriteBuffer = ''
   if (resizeObserver) resizeObserver.disconnect()
   if (unbindOutput) unbindOutput()
   if (unbindExit) unbindExit()

@@ -13,6 +13,7 @@ export interface CommandBlock {
   cwd: string
   startedAt: number
   durationMs?: number
+  exitCode?: number
   status: 'running' | 'success' | 'error' | 'done'
   output: string
   collapsed: boolean
@@ -181,7 +182,13 @@ async function askAiAboutBlock(block: CommandBlock) {
                     : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
               }`"
             >
-              {{ block.status === 'running' ? 'running' : formatDuration(block.durationMs) }}
+              {{
+                block.status === 'running'
+                  ? 'running'
+                  : block.exitCode !== undefined
+                    ? `exit ${block.exitCode} · ${formatDuration(block.durationMs)}`
+                    : formatDuration(block.durationMs)
+              }}
             </Badge>
             <span class="text-[10px] text-muted-foreground">{{ formatTime(block.startedAt) }}</span>
           </div>

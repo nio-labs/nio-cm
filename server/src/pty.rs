@@ -259,6 +259,16 @@ impl PtyManager {
             .map_err(|e| format!("Failed to open pty: {}", e))?;
 
         let mut cmd = CommandBuilder::new(&shell_path);
+        cmd.env("TERM_PROGRAM", "niocm");
+        cmd.env("NIOCM_SHELL_INTEGRATION", "1");
+        if shell_path.ends_with("/bash") || shell_path == "bash" {
+            let hook = r#"__niocm_ec=$?; printf '\e]133;D;%s\a\e]7;file://%s%s\a\e]133;A\a' "$__niocm_ec" "${HOSTNAME:-localhost}" "$PWD""#;
+            let prompt_cmd = match std::env::var("PROMPT_COMMAND") {
+                Ok(existing) if !existing.trim().is_empty() => format!("{existing}; {hook}"),
+                _ => hook.to_string(),
+            };
+            cmd.env("PROMPT_COMMAND", prompt_cmd);
+        }
         for prefix_arg in extra_prefix_args {
             cmd.arg(prefix_arg);
         }
