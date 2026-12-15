@@ -164,9 +164,13 @@ pub fn create_checkpoint_sync(raw_cwd: &str, raw_label: &str) -> Result<Checkpoi
         .output()
         .map_err(|e| format!("git commit-tree error: {e}"))?;
     if !commit_out.status.success() {
-        return Err(String::from_utf8_lossy(&commit_out.stderr).trim().to_string());
+        return Err(String::from_utf8_lossy(&commit_out.stderr)
+            .trim()
+            .to_string());
     }
-    let commit = String::from_utf8_lossy(&commit_out.stdout).trim().to_string();
+    let commit = String::from_utf8_lossy(&commit_out.stdout)
+        .trim()
+        .to_string();
 
     let ref_name = format!("refs/niocm/checkpoints/{id}");
     let ref_out = Command::new("git")
@@ -194,7 +198,10 @@ pub fn create_checkpoint_sync(raw_cwd: &str, raw_label: &str) -> Result<Checkpoi
     Ok(rec)
 }
 
-pub fn restore_checkpoint_sync(id: &str, override_cwd: Option<&str>) -> Result<CheckpointRecord, String> {
+pub fn restore_checkpoint_sync(
+    id: &str,
+    override_cwd: Option<&str>,
+) -> Result<CheckpointRecord, String> {
     let all = load_checkpoints();
     let Some(rec) = all.into_iter().find(|c| c.id == id) else {
         return Err("Checkpoint not found".to_string());
@@ -223,7 +230,9 @@ pub fn restore_checkpoint_sync(id: &str, override_cwd: Option<&str>) -> Result<C
         .output()
         .map_err(|e| format!("git clean error: {e}"))?;
     if !clean_out.status.success() {
-        return Err(String::from_utf8_lossy(&clean_out.stderr).trim().to_string());
+        return Err(String::from_utf8_lossy(&clean_out.stderr)
+            .trim()
+            .to_string());
     }
     // Restore index to HEAD so `git status` shows working tree changes cleanly rather than staged snapshot diffs.
     let _ = Command::new("git")
@@ -361,12 +370,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
 
-        assert!(Command::new("git").args(["init"]).current_dir(&base).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(&base).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.name", "Test"]).current_dir(&base).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["init"])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.name", "Test"])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
         std::fs::write(base.join("main.txt"), "v1\n").unwrap();
-        assert!(Command::new("git").args(["add", "."]).current_dir(&base).status().unwrap().success());
-        assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(&base).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["add", "."])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["commit", "-m", "init"])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
 
         // Make tracked edit + untracked file, then snapshot
         std::fs::write(base.join("main.txt"), "v2-good\n").unwrap();
@@ -381,8 +415,18 @@ mod tests {
 
         // Restore checkpoint
         restore_checkpoint_sync(&cp.id, None).unwrap();
-        assert_eq!(std::fs::read_to_string(base.join("main.txt")).unwrap(), "v2-good\n");
-        assert_eq!(std::fs::read_to_string(base.join("extra.txt")).unwrap(), "keep-me\n");
+        assert_eq!(
+            std::fs::read_to_string(base.join("main.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "v2-good\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(base.join("extra.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "keep-me\n"
+        );
         assert!(!base.join("junk.txt").exists());
 
         delete_checkpoint_sync(&cp.id).unwrap();

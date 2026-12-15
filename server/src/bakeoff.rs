@@ -148,7 +148,13 @@ pub fn create_bakeoff(req: CreateBakeoffRequest) -> Result<BakeoffRun, String> {
         };
         let safe_cid: String = cid
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
             .collect();
         let branch = format!("bakeoff-{now}-{safe_cid}");
         let wt_path = match worktree::create_worktree_sync(&expanded_str, &branch) {
@@ -157,7 +163,9 @@ pub fn create_bakeoff(req: CreateBakeoffRequest) -> Result<BakeoffRun, String> {
                 for (p, b) in &created_worktrees {
                     let _ = worktree::remove_worktree_sync(&expanded_str, p, Some(b));
                 }
-                return Err(format!("Failed to create worktree for contender '{cid}': {err}"));
+                return Err(format!(
+                    "Failed to create worktree for contender '{cid}': {err}"
+                ));
             }
         };
         created_worktrees.push((wt_path.clone(), branch.clone()));
@@ -445,12 +453,37 @@ mod tests {
         let repo = base.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
 
-        assert!(Command::new("git").args(["init"]).current_dir(&repo).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(&repo).status().unwrap().success());
-        assert!(Command::new("git").args(["config", "user.name", "Test"]).current_dir(&repo).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["init"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["config", "user.name", "Test"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
         std::fs::write(repo.join("app.txt"), "base\n").unwrap();
-        assert!(Command::new("git").args(["add", "."]).current_dir(&repo).status().unwrap().success());
-        assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(&repo).status().unwrap().success());
+        assert!(Command::new("git")
+            .args(["add", "."])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("git")
+            .args(["commit", "-m", "init"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success());
 
         let run = create_bakeoff(CreateBakeoffRequest {
             prompt: "Update app".to_string(),
@@ -489,7 +522,12 @@ mod tests {
         let finished = pick_winner(&run.id, "A").unwrap();
         assert_eq!(finished.status, "completed");
         assert_eq!(finished.winner_id, "A");
-        assert_eq!(std::fs::read_to_string(repo.join("app.txt")).unwrap(), "winner A\n");
+        assert_eq!(
+            std::fs::read_to_string(repo.join("app.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "winner A\n"
+        );
         assert!(!PathBuf::from(&wt_a).exists());
         assert!(!PathBuf::from(&wt_b).exists());
 

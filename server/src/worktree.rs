@@ -1,4 +1,3 @@
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::desk;
 use axum::{
     extract::Query,
@@ -6,6 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -649,7 +649,10 @@ fn is_safe_rel_path(rel: &str) -> bool {
 
 const MAX_UNTRACKED_FILE_BYTES: usize = 1024 * 1024;
 
-pub fn export_patch_sync(raw_cwd: &str, base_commit: Option<&str>) -> Result<serde_json::Value, String> {
+pub fn export_patch_sync(
+    raw_cwd: &str,
+    base_commit: Option<&str>,
+) -> Result<serde_json::Value, String> {
     let cwd = expand_cwd(raw_cwd);
     if !cwd.is_dir() {
         return Err("Target cwd directory does not exist".to_string());
@@ -752,7 +755,9 @@ pub fn apply_patch_sync(req: &GitPatchApplyRequest) -> Result<serde_json::Value,
             .output()
             .map_err(|e| format!("git reset error: {e}"))?;
         if !reset_out.status.success() {
-            return Err(String::from_utf8_lossy(&reset_out.stderr).trim().to_string());
+            return Err(String::from_utf8_lossy(&reset_out.stderr)
+                .trim()
+                .to_string());
         }
         let clean_out = Command::new("git")
             .args(["clean", "-fd"])
@@ -760,7 +765,9 @@ pub fn apply_patch_sync(req: &GitPatchApplyRequest) -> Result<serde_json::Value,
             .output()
             .map_err(|e| format!("git clean error: {e}"))?;
         if !clean_out.status.success() {
-            return Err(String::from_utf8_lossy(&clean_out.stderr).trim().to_string());
+            return Err(String::from_utf8_lossy(&clean_out.stderr)
+                .trim()
+                .to_string());
         }
     }
 
@@ -797,8 +804,7 @@ pub fn apply_patch_sync(req: &GitPatchApplyRequest) -> Result<serde_json::Value,
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed creating parent dir: {e}"))?;
         }
-        std::fs::write(&dest, bytes)
-            .map_err(|e| format!("Failed writing {}: {e}", item.path))?;
+        std::fs::write(&dest, bytes).map_err(|e| format!("Failed writing {}: {e}", item.path))?;
         untracked_count += 1;
     }
 
@@ -896,12 +902,37 @@ mod tests {
         std::fs::create_dir_all(&dst).unwrap();
 
         for dir in [&src, &dst] {
-            assert!(Command::new("git").args(["init"]).current_dir(dir).status().unwrap().success());
-            assert!(Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(dir).status().unwrap().success());
-            assert!(Command::new("git").args(["config", "user.name", "Test"]).current_dir(dir).status().unwrap().success());
+            assert!(Command::new("git")
+                .args(["init"])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
+            assert!(Command::new("git")
+                .args(["config", "user.email", "test@example.com"])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
+            assert!(Command::new("git")
+                .args(["config", "user.name", "Test"])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
             std::fs::write(dir.join("README.md"), "hello\n").unwrap();
-            assert!(Command::new("git").args(["add", "."]).current_dir(dir).status().unwrap().success());
-            assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(dir).status().unwrap().success());
+            assert!(Command::new("git")
+                .args(["add", "."])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
+            assert!(Command::new("git")
+                .args(["commit", "-m", "init"])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
         }
 
         // Modify tracked file and add untracked nested file in src
@@ -925,8 +956,18 @@ mod tests {
         .unwrap();
         assert_eq!(applied["ok"], true);
         assert_eq!(applied["untracked_count"], 1);
-        assert_eq!(std::fs::read_to_string(dst.join("README.md")).unwrap(), "hello world\n");
-        assert_eq!(std::fs::read_to_string(dst.join("nested/new.txt")).unwrap(), "brand new\n");
+        assert_eq!(
+            std::fs::read_to_string(dst.join("README.md"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "hello world\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("nested/new.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "brand new\n"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
