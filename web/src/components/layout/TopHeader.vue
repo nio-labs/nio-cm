@@ -27,6 +27,7 @@ const PipelineRunnerModal = defineAsyncComponent(() => import('../terminal/Pipel
 const SnippetsContextModal = defineAsyncComponent(() => import('../terminal/SnippetsContextModal.vue'))
 const QuickSearchModal = defineAsyncComponent(() => import('../terminal/QuickSearchModal.vue'))
 const AssembleModal = defineAsyncComponent(() => import('../terminal/AssembleModal.vue'))
+const BakeoffModal = defineAsyncComponent(() => import('../terminal/BakeoffModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -55,6 +56,7 @@ const showProfilesModal = ref(false)
 const showAlertsModal = ref(false)
 const showPipelinesModal = ref(false)
 const showAssembleModal = ref(false)
+const showBakeoffModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -448,6 +450,17 @@ function saveEdit() {
       >
         <HugeiconsIcon :icon="Robot01Icon" class="w-3.5 h-3.5" />
         <span class="hidden sm:inline">Assemble</span>
+      </Button>
+
+      <!-- Side-by-Side Agent Bake-Off -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showBakeoffModal = !showBakeoffModal"
+        title="Side-by-Side Agent Bake-Off"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Bake-Off</span>
       </Button>
 
       <!-- Agentic Pipeline Runner -->
@@ -1009,6 +1022,7 @@ function saveEdit() {
       @openAlerts="showAlertsModal = true"
       @openPipelines="showPipelinesModal = true"
       @openAssemble="showAssembleModal = true"
+      @openBakeoff="showBakeoffModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1021,6 +1035,7 @@ function saveEdit() {
     />
 
     <AssembleModal v-if="showAssembleModal" @close="showAssembleModal = false" />
+    <BakeoffModal v-if="showBakeoffModal" @close="showBakeoffModal = false" />
   </header>
 </template>
 

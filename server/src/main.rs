@@ -1,6 +1,7 @@
 mod agents;
 mod alerts;
 mod assemble;
+mod bakeoff;
 mod clipboard;
 mod cron;
 mod desk;
@@ -298,6 +299,22 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route(
             "/api/assemble/runs/:id/abort",
             post(assemble::abort_assemble_run_handler),
+        )
+        .route(
+            "/api/bakeoff/runs",
+            get(bakeoff::list_bakeoff_runs_handler).post(bakeoff::create_bakeoff_handler),
+        )
+        .route(
+            "/api/bakeoff/runs/:id/compare",
+            get(bakeoff::compare_bakeoff_handler),
+        )
+        .route(
+            "/api/bakeoff/runs/:id/pick",
+            post(bakeoff::pick_winner_handler),
+        )
+        .route(
+            "/api/bakeoff/runs/:id/discard",
+            post(bakeoff::discard_bakeoff_handler),
         )
         .route(
             "/api/toolpacks",
@@ -645,6 +662,7 @@ mod tests {
             "/api/gpu/config",
             "/api/gpu/hub",
             "/api/assemble/runs",
+            "/api/bakeoff/runs",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

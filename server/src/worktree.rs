@@ -198,6 +198,33 @@ pub async fn create_worktree_handler(
     }
 }
 
+pub fn expand_cwd_path(raw: &str) -> PathBuf {
+    expand_cwd(raw)
+}
+
+pub fn remove_worktree_sync(
+    raw_cwd: &str,
+    raw_path: &str,
+    branch: Option<&str>,
+) -> Result<(), String> {
+    let cwd = expand_cwd(raw_cwd);
+    let out = Command::new("git")
+        .args(["worktree", "remove", "--force", raw_path.trim()])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| format!("git error: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    if let Some(b) = branch.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = Command::new("git")
+            .args(["branch", "-D", b])
+            .current_dir(&cwd)
+            .output();
+    }
+    Ok(())
+}
+
 pub async fn remove_worktree_handler(
     headers: HeaderMap,
     Query(query): Query<RemoveWorktreeQuery>,
@@ -208,22 +235,9 @@ pub async fn remove_worktree_handler(
     if !desk::is_authorized(&headers, Some(&token_q)) {
         return desk::unauthorized_response();
     }
-    let out = Command::new("git")
-        .args(["worktree", "remove", "--force", query.path.trim()])
-        .current_dir(query.cwd.trim())
-        .output();
-    match out {
-        Ok(res) if res.status.success() => Json(json!({ "ok": true })).into_response(),
-        Ok(res) => Json(json!({
-            "ok": false,
-            "error": String::from_utf8_lossy(&res.stderr).trim().to_string(),
-        }))
-        .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "ok": false, "error": format!("git error: {e}") })),
-        )
-            .into_response(),
+    match remove_worktree_sync(&query.cwd, &query.path, None) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(err) => Json(json!({ "ok": false, "error": err })).into_response(),
     }
 }
 

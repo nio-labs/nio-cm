@@ -33,6 +33,7 @@ const emit = defineEmits<{
   (e: 'openSnippets', tab: 'snippets' | 'context'): void
   (e: 'openQuickSearch', mode: 'files' | 'history'): void
   (e: 'openAssemble'): void
+  (e: 'openBakeoff'): void
   (e: 'openSettings'): void
 }>()
 
@@ -225,6 +226,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Nio Assemble (Nio Rhino Orchestrator)',
       subtitle: 'Assign Planning, Developing, Verifying, and Auditing roles across Desks',
       run: () => emit('openAssemble'),
+    },
+    {
+      id: 'act-bakeoff',
+      category: 'Action',
+      title: 'Open Side-by-Side Agent Bake-Off',
+      subtitle: 'Run 1 prompt across 2 agents in isolated worktrees and pick the winner',
+      run: () => emit('openBakeoff'),
     },
     {
       id: 'act-pipelines',
