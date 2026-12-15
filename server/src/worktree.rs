@@ -110,6 +110,33 @@ pub async fn list_worktrees_handler(
     }
 }
 
+pub fn create_worktree_sync(raw_cwd: &str, raw_branch: &str) -> Result<String, String> {
+    let cwd = PathBuf::from(raw_cwd.trim());
+    let branch = raw_branch.trim();
+    if !cwd.is_dir() || branch.is_empty() {
+        return Err("Valid cwd and branch are required".to_string());
+    }
+    let base = cwd.file_name().and_then(|s| s.to_str()).unwrap_or("repo");
+    let safe_dir = format!("{base}-wt-{}", branch.replace(['/', '\\', ' '], "-"));
+    let target_dir = cwd.parent().unwrap_or(&cwd).join(&safe_dir);
+    let out = Command::new("git")
+        .args([
+            "worktree",
+            "add",
+            "-b",
+            branch,
+            target_dir.to_string_lossy().as_ref(),
+        ])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| format!("Failed to run git: {e}"))?;
+    if out.status.success() {
+        Ok(target_dir.to_string_lossy().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub async fn create_worktree_handler(
     headers: HeaderMap,
     Query(query): Query<desk::TokenQuery>,

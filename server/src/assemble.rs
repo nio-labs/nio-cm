@@ -1,4 +1,4 @@
-use crate::{desk, gpu};
+use crate::{desk, gpu, worktree};
 use axum::{
     extract::{Path, Query},
     http::{HeaderMap, StatusCode},
@@ -188,14 +188,39 @@ pub fn create_run(req: CreateAssembleRunRequest) -> Result<AssembleRun, String> 
     } else {
         req.cwd.trim().to_string()
     };
-    let effective_cwd = if req.worktree_path.trim().is_empty() {
+    let expanded_cwd = if cwd.starts_with('~') {
+        std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .map(|h| cwd.replacen('~', &h, 1))
+            .unwrap_or_else(|_| cwd.clone())
+    } else {
+        cwd.clone()
+    };
+    let now = now_ms();
+    let wants_worktree = req
+        .stages
+        .iter()
+        .any(|s| s.role == AssembleRole::Developing && s.enabled && s.use_worktree);
+    let mut worktree_branch = req.worktree_branch.trim().to_string();
+    let mut worktree_path = req.worktree_path.trim().to_string();
+    if wants_worktree && worktree_path.is_empty() {
+        if worktree_branch.is_empty() {
+            worktree_branch = format!("assemble-{now}");
+        }
+        if let Ok(created_path) = worktree::create_worktree_sync(&expanded_cwd, &worktree_branch) {
+            worktree_path = created_path;
+        } else {
+            worktree_branch.clear();
+        }
+    }
+
+    let effective_cwd = if worktree_path.is_empty() {
         cwd.clone()
     } else {
-        req.worktree_path.trim().to_string()
+        worktree_path.clone()
     };
 
     let gpu_cfg = gpu::load_gpu_config();
-    let now = now_ms();
     let stages = req
         .stages
         .into_iter()
@@ -222,8 +247,8 @@ pub fn create_run(req: CreateAssembleRunRequest) -> Result<AssembleRun, String> 
         id: format!("asm_{now}"),
         goal,
         cwd,
-        worktree_branch: req.worktree_branch.trim().to_string(),
-        worktree_path: req.worktree_path.trim().to_string(),
+        worktree_branch,
+        worktree_path,
         status: "running".to_string(),
         stages,
         created_at_ms: now,

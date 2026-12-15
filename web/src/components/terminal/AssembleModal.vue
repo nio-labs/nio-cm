@@ -2,27 +2,17 @@
 import { computed, onMounted, ref } from 'vue'
 import { useDeskStore } from '../../stores/deskStore'
 import { useGridStore } from '../../stores/gridStore'
-import { useQueueStore } from '../../stores/queueStore'
 import { useWebSocket } from '../../composables/useWebSocket'
+import {
+  useAssembleStore,
+  type AgentReadiness,
+  type AssembleRole,
+} from '../../stores/assembleStore'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
-
-type AssembleRole = 'planning' | 'developing' | 'verifying' | 'auditing'
-
-interface AgentReadiness {
-  id: string
-  label: string
-  command: string
-  installed: boolean
-  ready: boolean
-  status: 'ready' | 'needs_auth' | 'not_installed'
-  auth_hint: string
-  install_hint: string
-  login_command: string
-}
 
 interface StageForm {
   role: AssembleRole
@@ -37,35 +27,13 @@ interface StageForm {
   useGpuHub: boolean
 }
 
-interface AssembleStageState {
-  config: {
-    role: AssembleRole
-    enabled: boolean
-    agent: string
-    desk_id: string
-  }
-  status: string
-  prompt: string
-  handoff_id: string
-  output: string
-}
-
-interface AssembleRun {
-  id: string
-  goal: string
-  cwd: string
-  status: string
-  stages: AssembleStageState[]
-  created_at_ms: number
-}
-
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
 const deskStore = useDeskStore()
 const gridStore = useGridStore()
-const queueStore = useQueueStore()
+const assembleStore = useAssembleStore()
 const ws = useWebSocket()
 
 const focusedPane = computed(
@@ -126,14 +94,6 @@ const stages = ref<StageForm[]>([
   },
 ])
 
-const readinessByDesk = ref<Record<string, AgentReadiness[]>>({})
-const probing = ref(false)
-const launching = ref(false)
-const runs = ref<AssembleRun[]>([])
-const activeRun = ref<AssembleRun | null>(null)
-const errorMsg = ref('')
-const statusMsg = ref('')
-
 const AGENT_CHOICES = [
   { id: 'nio', label: 'NioAI (nio)' },
   { id: 'claude', label: 'Claude Code (claude)' },
@@ -143,44 +103,19 @@ const AGENT_CHOICES = [
   { id: 'aider', label: 'Aider (aider)' },
 ]
 
-async function probeDesks() {
-  probing.value = true
-  try {
-    const deskIds = Array.from(new Set(stages.value.map((s) => s.deskId)))
-    for (const dId of deskIds) {
-      try {
-        const res = await fetch(deskStore.deskHttpUrl(dId, '/api/agents/status'))
-        const data = await res.json()
-        if (data?.ok && Array.isArray(data.agents)) {
-          readinessByDesk.value[dId] = data.agents
-        }
-      } catch {}
-    }
-  } finally {
-    probing.value = false
-  }
-}
-
-async function loadRuns() {
-  try {
-    const res = await fetch(deskStore.deskHttpUrl('local', '/api/assemble/runs'))
-    const data = await res.json()
-    if (data?.ok && Array.isArray(data.runs)) {
-      runs.value = data.runs
-      if (!activeRun.value && runs.value.length > 0) {
-        activeRun.value = runs.value[0]
-      }
-    }
-  } catch {}
+function probeAllSelectedDesks() {
+  void assembleStore.probeDesks(stages.value.map((s) => s.deskId))
 }
 
 onMounted(() => {
-  void probeDesks()
-  void loadRuns()
+  probeAllSelectedDesks()
+  void assembleStore.loadRuns()
 })
 
 function agentProbeFor(deskId: string, agentCmd: string): AgentReadiness | undefined {
-  return readinessByDesk.value[deskId]?.find((a) => a.command === agentCmd || a.id === agentCmd)
+  return assembleStore.readinessByDesk[deskId]?.find(
+    (a) => a.command === agentCmd || a.id === agentCmd
+  )
 }
 
 function statusBadgeClass(status?: string): string {
@@ -204,7 +139,7 @@ function authenticateInPane(stage: StageForm) {
   const loginCmd = probe?.login_command || stage.agent
   const pane = gridStore.addShellPane(`Auth: ${stage.agent}`, cwd.value || '~', stage.deskId)
   if (!pane) {
-    errorMsg.value = 'Maximum pane limit reached.'
+    assembleStore.errorMsg = 'Maximum pane limit reached.'
     return
   }
   setTimeout(() => {
@@ -219,72 +154,26 @@ function authenticateInPane(stage: StageForm) {
   emit('close')
 }
 
-async function launchAssemble() {
-  errorMsg.value = ''
-  statusMsg.value = ''
-  if (!goal.value.trim()) {
-    errorMsg.value = 'Enter a goal for Nio Assemble.'
-    return
-  }
-
-  launching.value = true
-  try {
-    const res = await fetch(deskStore.deskHttpUrl('local', '/api/assemble/runs'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        goal: goal.value.trim(),
-        cwd: cwd.value.trim() || '~',
-        stages: stages.value.map((s) => ({
-          role: s.role,
-          enabled: s.required ? true : s.enabled,
-          agent: s.agent,
-          desk_id: s.deskId,
-          model: s.model.trim(),
-          extra_flags: s.extraFlags.trim(),
-          use_worktree: s.useWorktree,
-          use_gpu_hub: s.useGpuHub,
-        })),
-      }),
-    })
-    const data = await res.json()
-    if (!data?.ok || !data.run) {
-      errorMsg.value = data?.error || 'Failed to launch Nio Assemble run.'
-      return
-    }
-    const created: AssembleRun = data.run
-    activeRun.value = created
-    runs.value.unshift(created)
-
-    // Enqueue enabled stages into Auto-Dispatch Queue in order
-    let queuedCount = 0
-    for (const st of created.stages) {
-      if (st.config.enabled && st.prompt) {
-        queueStore.enqueue(st.prompt, st.config.agent)
-        queuedCount++
-      }
-    }
-    statusMsg.value = `Launched ${created.id}: queued ${queuedCount} stage(s) for Nio Rhino execution.`
-  } catch (e: unknown) {
-    errorMsg.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    launching.value = false
-  }
+async function handleLaunch() {
+  await assembleStore.launchRun({
+    goal: goal.value,
+    cwd: cwd.value,
+    stages: stages.value.map((s) => ({
+      role: s.role,
+      enabled: s.required ? true : s.enabled,
+      agent: s.agent,
+      desk_id: s.deskId,
+      model: s.model.trim(),
+      extra_flags: s.extraFlags.trim(),
+      use_worktree: s.useWorktree,
+      use_gpu_hub: s.useGpuHub,
+    })),
+  })
 }
 
-async function abortActiveRun() {
-  if (!activeRun.value) return
-  try {
-    const res = await fetch(
-      deskStore.deskHttpUrl('local', `/api/assemble/runs/${encodeURIComponent(activeRun.value.id)}/abort`),
-      { method: 'POST' }
-    )
-    const data = await res.json()
-    if (data?.ok && data.run) {
-      activeRun.value = data.run
-      await loadRuns()
-    }
-  } catch {}
+function handleJump(role: AssembleRole) {
+  assembleStore.jumpToStagePane(role)
+  emit('close')
 }
 </script>
 
@@ -323,9 +212,15 @@ async function abortActiveRun() {
           <span class="text-[11px] text-muted-foreground">
             Pre-flight probe checks CLI installation &amp; auth on each selected Desk.
           </span>
-          <Button variant="ghost" size="sm" @click="probeDesks" :disabled="probing" class="h-7 px-2 text-[11px]">
+          <Button
+            variant="ghost"
+            size="sm"
+            @click="probeAllSelectedDesks"
+            :disabled="assembleStore.probing"
+            class="h-7 px-2 text-[11px]"
+          >
             <HugeiconsIcon :icon="RefreshIcon" class="w-3.5 h-3.5 mr-1" />
-            {{ probing ? 'Probing...' : 'Re-probe Agents' }}
+            {{ assembleStore.probing ? 'Probing...' : 'Re-probe Agents' }}
           </Button>
         </div>
       </div>
@@ -393,7 +288,7 @@ async function abortActiveRun() {
             <select
               v-model="stage.deskId"
               :disabled="!stage.required && !stage.enabled"
-              @change="probeDesks()"
+              @change="probeAllSelectedDesks()"
               class="h-7 rounded border border-border bg-background px-2 text-[11px] text-foreground"
             >
               <option v-for="d in deskStore.desks" :key="d.id" :value="d.id">
@@ -422,41 +317,56 @@ async function abortActiveRun() {
         </div>
       </div>
 
-      <p v-if="errorMsg" class="text-[11px] text-destructive">{{ errorMsg }}</p>
-      <p v-if="statusMsg" class="text-[11px] text-emerald-500">{{ statusMsg }}</p>
+      <p v-if="assembleStore.errorMsg" class="text-[11px] text-destructive">{{ assembleStore.errorMsg }}</p>
+      <p v-if="assembleStore.statusMsg" class="text-[11px] text-emerald-500">{{ assembleStore.statusMsg }}</p>
 
-      <div class="flex items-center justify-between">
-        <Button
-          v-if="activeRun && activeRun.status === 'running'"
-          variant="outline"
-          size="sm"
-          @click="abortActiveRun"
-          class="h-8 text-xs text-destructive"
-        >
-          Abort Active Run
-        </Button>
-        <div v-else />
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <Button
+            v-if="assembleStore.activeRun && assembleStore.activeRun.status === 'running'"
+            variant="outline"
+            size="sm"
+            @click="assembleStore.abortActiveRun()"
+            class="h-8 text-xs text-destructive"
+          >
+            Abort Run
+          </Button>
+          <Button
+            v-if="assembleStore.activeRun && assembleStore.activeRun.status === 'running' && assembleStore.activeStageRole"
+            variant="outline"
+            size="sm"
+            @click="assembleStore.completeActiveStageAndAdvance()"
+            class="h-8 text-xs"
+          >
+            Mark {{ assembleStore.activeStageRole }} Done &amp; Next
+          </Button>
+        </div>
 
-        <Button size="sm" :disabled="launching" @click="launchAssemble" class="h-8 text-xs">
-          {{ launching ? 'Launching...' : 'Launch Nio Assemble' }}
+        <Button size="sm" :disabled="assembleStore.launching" @click="handleLaunch" class="h-8 text-xs">
+          {{ assembleStore.launching ? 'Launching...' : 'Launch Nio Assemble' }}
         </Button>
       </div>
 
       <!-- Active / Latest Run Timeline -->
-      <div v-if="activeRun" class="rounded-lg border border-border bg-muted/10 p-3 flex flex-col gap-2">
-        <div class="flex items-center justify-between">
+      <div v-if="assembleStore.activeRun" class="rounded-lg border border-border bg-muted/10 p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-foreground truncate">
-            Latest Run: {{ activeRun.goal }}
+            Latest Run: {{ assembleStore.activeRun.goal }}
           </span>
-          <Badge variant="outline" class="text-[10px]" :class="statusBadgeClass(activeRun.status)">
-            {{ activeRun.status }}
-          </Badge>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <Badge v-if="assembleStore.activeRun.worktree_branch" variant="outline" class="text-[10px] font-mono">
+              wt: {{ assembleStore.activeRun.worktree_branch }}
+            </Badge>
+            <Badge variant="outline" class="text-[10px]" :class="statusBadgeClass(assembleStore.activeRun.status)">
+              {{ assembleStore.activeRun.status }}
+            </Badge>
+          </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <div
-            v-for="st in activeRun.stages"
+            v-for="st in assembleStore.activeRun.stages"
             :key="st.config.role"
-            class="rounded border border-border bg-card px-2 py-1.5 flex flex-col gap-0.5"
+            class="rounded border border-border bg-card px-2 py-1.5 flex flex-col gap-1"
           >
             <div class="flex items-center justify-between gap-1">
               <span class="text-[10px] font-semibold uppercase text-foreground">{{ st.config.role }}</span>
@@ -467,6 +377,14 @@ async function abortActiveRun() {
             <span class="text-[10px] font-mono text-muted-foreground truncate">
               {{ st.config.agent }} @ {{ deskStore.deskLabel(st.config.desk_id) }}
             </span>
+            <button
+              v-if="assembleStore.stagePaneIds[st.config.role]"
+              type="button"
+              @click="handleJump(st.config.role)"
+              class="text-left text-[10px] font-medium text-primary hover:underline"
+            >
+              Jump to Pane →
+            </button>
           </div>
         </div>
       </div>
