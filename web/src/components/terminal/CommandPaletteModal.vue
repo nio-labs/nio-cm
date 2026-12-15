@@ -35,6 +35,7 @@ const emit = defineEmits<{
   (e: 'openAssemble'): void
   (e: 'openBakeoff'): void
   (e: 'openCheckpoints'): void
+  (e: 'openVoice'): void
   (e: 'openSettings'): void
 }>()
 
@@ -241,6 +242,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Instant Agent Checkpoints & Rollback',
       subtitle: 'Snapshot working tree before agent runs and restore in 1 second',
       run: () => emit('openCheckpoints'),
+    },
+    {
+      id: 'act-voice',
+      category: 'Action',
+      title: 'Open Push-to-Talk Prompt Bar (Ctrl+Space)',
+      subtitle: 'Speak or type a prompt and send it straight to the active pane',
+      run: () => emit('openVoice'),
     },
     {
       id: 'act-pipelines',

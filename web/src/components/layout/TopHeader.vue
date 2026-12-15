@@ -29,6 +29,7 @@ const QuickSearchModal = defineAsyncComponent(() => import('../terminal/QuickSea
 const AssembleModal = defineAsyncComponent(() => import('../terminal/AssembleModal.vue'))
 const BakeoffModal = defineAsyncComponent(() => import('../terminal/BakeoffModal.vue'))
 const CheckpointsModal = defineAsyncComponent(() => import('../terminal/CheckpointsModal.vue'))
+const VoicePromptModal = defineAsyncComponent(() => import('../terminal/VoicePromptModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -59,6 +60,7 @@ const showPipelinesModal = ref(false)
 const showAssembleModal = ref(false)
 const showBakeoffModal = ref(false)
 const showCheckpointsModal = ref(false)
+const showVoiceModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -153,6 +155,9 @@ function handlePaletteShortcut(ev: KeyboardEvent) {
   } else if (key === 'h') {
     ev.preventDefault()
     openQuickSearch('history')
+  } else if (ev.code === 'Space') {
+    ev.preventDefault()
+    showVoiceModal.value = !showVoiceModal.value
   }
 }
 
@@ -474,6 +479,17 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Checkpoints</span>
+      </Button>
+
+      <!-- Push-to-Talk Prompt Bar -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showVoiceModal = !showVoiceModal"
+        title="Push-to-Talk Prompt Bar (Ctrl+Space)"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Voice</span>
       </Button>
 
       <!-- Agentic Pipeline Runner -->
@@ -1037,6 +1053,7 @@ function saveEdit() {
       @openAssemble="showAssembleModal = true"
       @openBakeoff="showBakeoffModal = true"
       @openCheckpoints="showCheckpointsModal = true"
+      @openVoice="showVoiceModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1051,6 +1068,7 @@ function saveEdit() {
     <AssembleModal v-if="showAssembleModal" @close="showAssembleModal = false" />
     <BakeoffModal v-if="showBakeoffModal" @close="showBakeoffModal = false" />
     <CheckpointsModal v-if="showCheckpointsModal" @close="showCheckpointsModal = false" />
+    <VoicePromptModal v-if="showVoiceModal" @close="showVoiceModal = false" />
   </header>
 </template>
 
