@@ -76,6 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "    --host, -H <host>  Host to bind to (default 0.0.0.0 or HOST env)\n",
                 "    --token <secret>   Require bearer/query token auth (or NIOCM_TOKEN env)\n",
                 "    --pair             Print Multi-Desk pairing URL & token and exit\n",
+                "    --relay            Start built-in cloudflared quick-tunnel relay\n",
                 "    --doctor           Run environment & subsystem diagnostics and exit\n",
                 "    --version, -V      Print version and exit\n",
                 "    --help, -h         Print this help\n\n",
@@ -98,6 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut token = std::env::var("NIOCM_TOKEN").ok();
     let mut pair_mode = false;
     let mut doctor_mode = false;
+    let mut relay_mode = false;
 
     // CLI flags override
     let mut i = 0;
@@ -128,6 +130,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--doctor" => {
                 doctor_mode = true;
+            }
+            "--relay" => {
+                relay_mode = true;
             }
             _ => {}
         }
@@ -160,6 +165,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     cron::start_cron_scheduler();
     discovery::start_discovery_service();
+    if relay_mode {
+        desk::start_relay_tunnel(port);
+    }
 
     // Clean shutdown handler for SIGINT/Ctrl+C
     {
@@ -352,6 +360,21 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
             "/api/fleet/artifacts/download",
             get(fleet::download_artifact_handler),
         )
+        .route(
+            "/api/fleet/metrics/aggregate",
+            post(fleet::aggregate_metrics_handler),
+        )
+        .route(
+            "/api/fleet/retention/prune",
+            post(fleet::prune_retention_handler),
+        )
+        .route("/api/fleet/circuit", get(fleet::circuit_status_handler))
+        .route(
+            "/api/fleet/circuit/reset",
+            post(fleet::circuit_reset_handler),
+        )
+        .route("/api/relay/status", get(desk::relay_status_handler))
+        .route("/api/relay/toggle", post(desk::relay_toggle_handler))
         .route(
             "/api/toolpacks",
             get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
@@ -703,6 +726,8 @@ mod tests {
             "/api/fleet/probe",
             "/api/fleet/runs",
             "/api/fleet/artifacts/list",
+            "/api/fleet/circuit",
+            "/api/relay/status",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

@@ -23,6 +23,7 @@ export interface Desk {
   name: string
   alias?: string
   url: string
+  relayUrl?: string
   token?: string
   transport: DeskTransport
   role?: DeskRole

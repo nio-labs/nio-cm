@@ -183,4 +183,58 @@ describe('useFleetStore', () => {
     expect(arts.length).toBeGreaterThanOrEqual(1)
     expect(arts[0]?.sha256).toHaveLength(64)
   })
+
+  it('aggregates load/GPU metrics and prunes retention', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/fleet/metrics/aggregate')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              summary: {
+                total_desks: 2,
+                total_rps: 200.5,
+                avg_p95_ms: 50,
+                max_p99_ms: 110,
+                avg_error_rate: 0,
+                total_tok_s: 110,
+              },
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/fleet/retention/prune')) {
+          return new Response(
+            JSON.stringify({ ok: true, pruned_runs: 2, pruned_dirs: 1, freed_bytes: 1024 }),
+            { status: 200 }
+          )
+        }
+        return new Response(JSON.stringify({ ok: true, runs: [] }), { status: 200 })
+      })
+    )
+
+    const fleet = useFleetStore()
+    const summary = await fleet.aggregateRunMetrics({
+      id: 'flt-m1',
+      preset: 'load',
+      mode: 'matrix',
+      cwd: '.',
+      command: 'k6 run load.js',
+      setup_cmd: '',
+      teardown_cmd: '',
+      use_worktree: false,
+      warm_runner: false,
+      sync_patch: false,
+      timeout_secs: 60,
+      created_at_ms: Date.now(),
+      targets: [],
+    })
+    expect(summary?.total_rps).toBe(200.5)
+    expect(summary?.total_tok_s).toBe(110)
+
+    const pruned = await fleet.pruneRetention(20, 7)
+    expect(pruned?.pruned_runs).toBe(2)
+  })
 })

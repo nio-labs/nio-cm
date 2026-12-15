@@ -108,6 +108,9 @@ const activeArtifacts = computed(() =>
 const activeScreenshots = computed(() =>
   activeArtifacts.value.filter((a) => a.kind === 'screenshot')
 )
+const activeMetrics = computed(() =>
+  activeRun.value ? fleetStore.metricsByRun[activeRun.value.id] || null : null
+)
 
 function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'passed') return 'default'
@@ -329,6 +332,14 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
               {{ fleetStore.collectingArtifacts ? 'Collecting...' : 'Collect Artifacts' }}
             </Button>
             <Button
+              v-if="!fleetStore.running"
+              variant="outline"
+              size="sm"
+              @click="fleetStore.aggregateRunMetrics(activeRun)"
+            >
+              Aggregate Metrics
+            </Button>
+            <Button
               v-if="fleetStore.running"
               variant="destructive"
               size="sm"
@@ -383,6 +394,31 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
           </div>
         </div>
 
+        <!-- Aggregated Load / GPU Benchmark Summary -->
+        <div
+          v-if="activeMetrics"
+          class="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded border border-border bg-background p-2 text-[11px]"
+        >
+          <div>
+            <div class="text-[10px] text-muted-foreground">Total RPS</div>
+            <div class="font-mono font-medium">{{ activeMetrics.total_rps.toFixed(1) }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-muted-foreground">Avg p95 / Max p99</div>
+            <div class="font-mono font-medium">
+              {{ activeMetrics.avg_p95_ms.toFixed(1) }}ms / {{ activeMetrics.max_p99_ms.toFixed(1) }}ms
+            </div>
+          </div>
+          <div>
+            <div class="text-[10px] text-muted-foreground">GPU Eval tok/s</div>
+            <div class="font-mono font-medium">{{ activeMetrics.total_tok_s.toFixed(1) }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-muted-foreground">Error Rate</div>
+            <div class="font-mono font-medium">{{ activeMetrics.avg_error_rate.toFixed(2) }}%</div>
+          </div>
+        </div>
+
         <!-- Collected Artifacts & Cross-OS Screenshots -->
         <div v-if="activeArtifacts.length" class="space-y-1.5 pt-1 border-t border-border/60">
           <div class="text-[11px] font-medium text-foreground">
@@ -426,6 +462,9 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
     </div>
 
     <template #footer>
+      <Button variant="ghost" size="sm" @click="fleetStore.pruneRetention(50, 7)">
+        Prune Old Runs
+      </Button>
       <Button variant="ghost" size="sm" @click="emit('close')">Close</Button>
       <Button
         variant="default"

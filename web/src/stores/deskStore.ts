@@ -314,10 +314,25 @@ export const useDeskStore = defineStore('desks', () => {
     }
   }
 
+  function failoverToRelay(id: string): boolean {
+    for (const list of Object.values(workspaceDesks.value)) {
+      const target = list.find((d) => d.id === id)
+      if (target && target.relayUrl && target.url !== target.relayUrl) {
+        const prev = target.url
+        target.url = normalizeDeskWsUrl(target.relayUrl)
+        target.relayUrl = prev
+        target.transport = inferDeskTransport(target.url)
+        return true
+      }
+    }
+    return false
+  }
+
   return {
     desks,
     remoteDesks,
     localDesk,
+    failoverToRelay,
     tailscalePeers,
     hasRemoteDesk,
     getDesk,

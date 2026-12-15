@@ -476,6 +476,100 @@ pub fn generate_pairing_token() -> String {
     format!("niocm_{}", random_hex_16())
 }
 
+static RELAY_WS_URL: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+static RELAY_HTTP_URL: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+static RELAY_STATUS: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new("stopped".to_string()));
+
+pub fn relay_ws_url() -> Option<String> {
+    RELAY_WS_URL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+pub fn start_relay_tunnel(port: u16) {
+    {
+        let mut st = RELAY_STATUS.lock().unwrap_or_else(|e| e.into_inner());
+        if *st == "starting" || *st == "active" {
+            return;
+        }
+        *st = "starting".to_string();
+    }
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+        let Ok(mut child) = Command::new("cloudflared")
+            .args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+        else {
+            *RELAY_STATUS.lock().unwrap_or_else(|e| e.into_inner()) =
+                "cloudflared_not_installed".to_string();
+            return;
+        };
+
+        if let Some(stderr) = child.stderr.take() {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(pos) = line.find("https://") {
+                    let rest = &line[pos..];
+                    let url: String = rest
+                        .chars()
+                        .take_while(|c| !c.is_whitespace() && *c != '|')
+                        .collect();
+                    if url.contains("trycloudflare.com") {
+                        let ws = url.replacen("https://", "wss://", 1) + "/ws";
+                        *RELAY_HTTP_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+                        *RELAY_WS_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(ws);
+                        *RELAY_STATUS.lock().unwrap_or_else(|e| e.into_inner()) =
+                            "active".to_string();
+                    }
+                }
+            }
+        }
+        let _ = child.wait();
+        *RELAY_STATUS.lock().unwrap_or_else(|e| e.into_inner()) = "stopped".to_string();
+    });
+}
+
+pub async fn relay_status_handler(headers: HeaderMap, Query(query): Query<TokenQuery>) -> Response {
+    if !is_authorized(&headers, Some(&query)) {
+        return unauthorized_response();
+    }
+    let status = RELAY_STATUS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let http_url = RELAY_HTTP_URL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let ws_url = RELAY_WS_URL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    Json(json!({
+        "ok": true,
+        "status": status,
+        "http_url": http_url,
+        "ws_url": ws_url,
+    }))
+    .into_response()
+}
+
+pub async fn relay_toggle_handler(headers: HeaderMap, Query(query): Query<TokenQuery>) -> Response {
+    if !is_authorized(&headers, Some(&query)) {
+        return unauthorized_response();
+    }
+    start_relay_tunnel(server_port());
+    let status = RELAY_STATUS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    Json(json!({ "ok": true, "status": status })).into_response()
+}
+
 pub fn print_pair_info(port: u16, configured_token: Option<String>) {
     let token = configured_token
         .map(|t| t.trim().to_string())

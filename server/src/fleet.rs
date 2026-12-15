@@ -1404,6 +1404,293 @@ pub async fn download_artifact_handler(
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+// ---------------------------------------------------------------------------
+// v0.7.9: Load/GPU Benchmark Aggregation, Retention Pruning & Circuit Breaker
+// ---------------------------------------------------------------------------
+
+const CIRCUIT_FAIL_THRESHOLD: u32 = 3;
+const CIRCUIT_COOLDOWN_MS: u64 = 5 * 60 * 1000;
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct CircuitEntry {
+    pub desk_id: String,
+    pub consecutive_failures: u32,
+    pub open_until_ms: u64,
+    pub is_open: bool,
+}
+
+static CIRCUIT_STATE: LazyLock<Mutex<HashMap<String, (u32, u64)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn record_desk_outcome(desk_id: &str, ok: bool) {
+    let mut map = CIRCUIT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if ok {
+        map.insert(desk_id.to_string(), (0, 0));
+    } else {
+        let (fails, _) = map.get(desk_id).copied().unwrap_or((0, 0));
+        let next = fails + 1;
+        let open_until = if next >= CIRCUIT_FAIL_THRESHOLD {
+            now_ms() + CIRCUIT_COOLDOWN_MS
+        } else {
+            0
+        };
+        map.insert(desk_id.to_string(), (next, open_until));
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MetricSampleInput {
+    pub desk_id: String,
+    pub output_tail: String,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AggregateMetricsRequest {
+    pub samples: Vec<MetricSampleInput>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DeskMetricSummary {
+    pub desk_id: String,
+    pub rps: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub error_rate: f64,
+    pub tok_s: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AggregateMetricsSummary {
+    pub total_desks: usize,
+    pub total_rps: f64,
+    pub avg_p95_ms: f64,
+    pub max_p99_ms: f64,
+    pub avg_error_rate: f64,
+    pub total_tok_s: f64,
+    pub per_desk: Vec<DeskMetricSummary>,
+}
+
+fn parse_first_f64_after(text: &str, needles: &[&str]) -> Option<f64> {
+    let lower = text.to_lowercase();
+    for needle in needles {
+        if let Some(pos) = lower.find(&needle.to_lowercase()) {
+            let after = &text[pos + needle.len()..];
+            let num_str: String = after
+                .chars()
+                .skip_while(|c| !c.is_ascii_digit() && *c != '.')
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(v) = num_str.parse::<f64>() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+pub fn aggregate_metrics(samples: &[MetricSampleInput]) -> AggregateMetricsSummary {
+    let mut per_desk = Vec::new();
+    let mut total_rps = 0.0;
+    let mut sum_p95 = 0.0;
+    let mut p95_count = 0usize;
+    let mut max_p99 = 0.0f64;
+    let mut sum_err = 0.0;
+    let mut err_count = 0usize;
+    let mut total_tok_s = 0.0;
+
+    for s in samples {
+        let rps = parse_first_f64_after(&s.output_tail, &["requests/sec:", "rps:", "rps="])
+            .unwrap_or(0.0);
+        let p95 = parse_first_f64_after(&s.output_tail, &["p(95)=", "p95=", "p95:"]).unwrap_or(0.0);
+        let p99 = parse_first_f64_after(&s.output_tail, &["p(99)=", "p99=", "p99:"]).unwrap_or(p95);
+        let err = parse_first_f64_after(&s.output_tail, &["http_req_failed", "error_rate:"])
+            .unwrap_or(0.0);
+        let tok_s = parse_first_f64_after(&s.output_tail, &["tok/s:", "tokens/s:", "eval rate:"])
+            .unwrap_or(0.0);
+
+        total_rps += rps;
+        if p95 > 0.0 {
+            sum_p95 += p95;
+            p95_count += 1;
+        }
+        if p99 > max_p99 {
+            max_p99 = p99;
+        }
+        if err > 0.0 {
+            sum_err += err;
+            err_count += 1;
+        }
+        total_tok_s += tok_s;
+
+        per_desk.push(DeskMetricSummary {
+            desk_id: s.desk_id.clone(),
+            rps,
+            p95_ms: p95,
+            p99_ms: p99,
+            error_rate: err,
+            tok_s,
+        });
+    }
+
+    AggregateMetricsSummary {
+        total_desks: samples.len(),
+        total_rps,
+        avg_p95_ms: if p95_count > 0 {
+            sum_p95 / p95_count as f64
+        } else {
+            0.0
+        },
+        max_p99_ms: max_p99,
+        avg_error_rate: if err_count > 0 {
+            sum_err / err_count as f64
+        } else {
+            0.0
+        },
+        total_tok_s,
+        per_desk,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RetentionPruneRequest {
+    pub max_runs: Option<usize>,
+    pub max_age_days: Option<u64>,
+}
+
+fn dir_size_bytes(dir: &StdPath) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut sum = 0u64;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            sum += dir_size_bytes(&p);
+        } else if let Ok(m) = p.metadata() {
+            sum += m.len();
+        }
+    }
+    sum
+}
+
+pub fn prune_retention_sync(max_runs: usize, max_age_days: u64) -> serde_json::Value {
+    let _g = RUNS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut runs = load_runs();
+    let before = runs.len();
+    let cutoff_ms = now_ms().saturating_sub(max_age_days * 24 * 60 * 60 * 1000);
+    runs.retain(|r| r.created_at_ms >= cutoff_ms);
+    if runs.len() > max_runs {
+        runs.truncate(max_runs);
+    }
+    let pruned_runs = before.saturating_sub(runs.len());
+    save_runs(&runs);
+
+    let keep_ids: std::collections::HashSet<String> =
+        runs.iter().map(|r| sanitize_segment(&r.id)).collect();
+    let mut pruned_dirs = 0usize;
+    let mut freed_bytes = 0u64;
+    let root = fleet_storage_root();
+    if let Ok(rd) = fs::read_dir(&root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !keep_ids.contains(&name) {
+                    freed_bytes += dir_size_bytes(&p);
+                    if fs::remove_dir_all(&p).is_ok() {
+                        pruned_dirs += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    json!({
+        "ok": true,
+        "pruned_runs": pruned_runs,
+        "pruned_dirs": pruned_dirs,
+        "freed_bytes": freed_bytes,
+        "remaining_runs": runs.len()
+    })
+}
+
+pub async fn aggregate_metrics_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<AggregateMetricsRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let summary = aggregate_metrics(&req.samples);
+    Json(json!({ "ok": true, "summary": summary })).into_response()
+}
+
+pub async fn prune_retention_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<RetentionPruneRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let max_runs = req.max_runs.unwrap_or(MAX_RUNS).clamp(1, 500);
+    let max_age_days = req.max_age_days.unwrap_or(7).clamp(1, 365);
+    let res = tokio::task::spawn_blocking(move || prune_retention_sync(max_runs, max_age_days))
+        .await
+        .unwrap_or_else(|_| json!({ "ok": false, "error": "Prune failed" }));
+    Json(res).into_response()
+}
+
+pub async fn circuit_status_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let now = now_ms();
+    let map = CIRCUIT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let items: Vec<CircuitEntry> = map
+        .iter()
+        .map(|(desk_id, (fails, open_until))| CircuitEntry {
+            desk_id: desk_id.clone(),
+            consecutive_failures: *fails,
+            open_until_ms: *open_until,
+            is_open: *open_until > now,
+        })
+        .collect();
+    Json(json!({ "ok": true, "circuits": items })).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CircuitResetRequest {
+    pub desk_id: Option<String>,
+}
+
+pub async fn circuit_reset_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<CircuitResetRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mut map = CIRCUIT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(id) = req
+        .desk_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.remove(id);
+    } else {
+        map.clear();
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1593,5 +1880,49 @@ mod tests {
         assert_eq!(files[0].sha256.len(), 64);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn aggregate_metrics_parses_k6_and_tok_s() {
+        let samples = vec![
+            MetricSampleInput {
+                desk_id: "win".to_string(),
+                output_tail: "requests/sec: 120.5\np(95)=42.0ms\np(99)=85.0ms\ntok/s: 45.2"
+                    .to_string(),
+                duration_ms: Some(1000),
+            },
+            MetricSampleInput {
+                desk_id: "mac".to_string(),
+                output_tail: "requests/sec: 80.0\np(95)=58.0ms\np(99)=110.0ms\ntok/s: 64.8"
+                    .to_string(),
+                duration_ms: Some(1000),
+            },
+        ];
+        let agg = aggregate_metrics(&samples);
+        assert_eq!(agg.total_desks, 2);
+        assert!((agg.total_rps - 200.5).abs() < 0.01);
+        assert!((agg.avg_p95_ms - 50.0).abs() < 0.01);
+        assert!((agg.max_p99_ms - 110.0).abs() < 0.01);
+        assert!((agg.total_tok_s - 110.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn circuit_breaker_opens_after_threshold_and_resets_on_success() {
+        record_desk_outcome("cb-test-desk", false);
+        record_desk_outcome("cb-test-desk", false);
+        record_desk_outcome("cb-test-desk", false);
+        {
+            let map = CIRCUIT_STATE.lock().unwrap();
+            let (fails, open_until) = map.get("cb-test-desk").copied().unwrap();
+            assert_eq!(fails, 3);
+            assert!(open_until > now_ms());
+        }
+        record_desk_outcome("cb-test-desk", true);
+        {
+            let map = CIRCUIT_STATE.lock().unwrap();
+            let (fails, open_until) = map.get("cb-test-desk").copied().unwrap();
+            assert_eq!(fails, 0);
+            assert_eq!(open_until, 0);
+        }
     }
 }

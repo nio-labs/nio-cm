@@ -59,4 +59,17 @@ describe('useDeskStore', () => {
     expect(store.deskHttpUrl('local', '/api/diagnostics')).toContain('token=tok_qr_123')
     sessionStorage.removeItem('niocm_local_token')
   })
+
+  it('fails over from primary LAN url to relayUrl when primary is unreachable', () => {
+    const store = useDeskStore()
+    const d = store.addDesk({
+      name: 'Studio',
+      url: 'ws://192.168.1.50:1422/ws',
+    })
+    d.relayUrl = 'wss://studio-abc.trycloudflare.com/ws'
+    const switched = store.failoverToRelay(d.id)
+    expect(switched).toBe(true)
+    expect(d.url).toBe('wss://studio-abc.trycloudflare.com/ws')
+    expect(d.transport).toBe('cloudflared')
+  })
 })

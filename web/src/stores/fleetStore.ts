@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useDeskStore } from './deskStore'
 
-export type FleetPresetId = 'playwright' | 'vitest' | 'cargo' | 'build' | 'custom'
+export type FleetPresetId = 'playwright' | 'vitest' | 'cargo' | 'build' | 'load' | 'gpu_eval' | 'custom'
 
 export interface FleetPreset {
   id: FleetPresetId
@@ -16,8 +16,19 @@ export const FLEET_PRESETS: FleetPreset[] = [
   { id: 'vitest', label: 'Vitest', command: 'pnpm test -- --run', tool: 'vitest' },
   { id: 'cargo', label: 'Cargo Test', command: 'cargo test', tool: 'cargo' },
   { id: 'build', label: 'Native Build', command: 'cargo build --release', tool: 'cargo' },
+  { id: 'load', label: 'Load Test (k6)', command: 'k6 run load.js', tool: 'k6' },
+  { id: 'gpu_eval', label: 'GPU Eval Sweep', command: 'ollama run llama3.2 "benchmark"', tool: 'ollama' },
   { id: 'custom', label: 'Custom Command', command: '', tool: '' },
 ]
+
+export interface AggregateMetricsSummary {
+  total_desks: number
+  total_rps: number
+  avg_p95_ms: number
+  max_p99_ms: number
+  avg_error_rate: number
+  total_tok_s: number
+}
 
 export interface FleetProbeResult {
   ok: boolean
@@ -89,6 +100,7 @@ export const useFleetStore = defineStore('fleet', () => {
   const runs = ref<FleetRunRecord[]>([])
   const probes = ref<Record<string, FleetProbeResult>>({})
   const artifactsByRun = ref<Record<string, FleetArtifactEntry[]>>({})
+  const metricsByRun = ref<Record<string, AggregateMetricsSummary>>({})
   const loadingRuns = ref(false)
   const probing = ref(false)
   const running = ref(false)
@@ -388,10 +400,50 @@ export const useFleetStore = defineStore('fleet', () => {
     )
   }
 
+  async function aggregateRunMetrics(run: FleetRunRecord): Promise<AggregateMetricsSummary | null> {
+    try {
+      const res = await fetch(deskStore.deskHttpUrl('local', '/api/fleet/metrics/aggregate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          samples: run.targets.map((t) => ({
+            desk_id: t.desk_id,
+            output_tail: t.output_tail,
+            duration_ms: t.duration_ms,
+          })),
+        }),
+      })
+      const data = await res.json()
+      if (data?.ok && data.summary) {
+        metricsByRun.value[run.id] = data.summary
+        return data.summary
+      }
+    } catch {}
+    return null
+  }
+
+  async function pruneRetention(maxRuns = 50, maxAgeDays = 7) {
+    try {
+      const res = await fetch(deskStore.deskHttpUrl('local', '/api/fleet/retention/prune'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_runs: maxRuns, max_age_days: maxAgeDays }),
+      })
+      const data = await res.json()
+      if (data?.ok) {
+        await loadRuns()
+      }
+      return data
+    } catch {
+      return null
+    }
+  }
+
   return {
     runs,
     probes,
     artifactsByRun,
+    metricsByRun,
     loadingRuns,
     probing,
     running,
@@ -402,6 +454,8 @@ export const useFleetStore = defineStore('fleet', () => {
     launchFleetRun,
     retryFailedTargets,
     collectArtifacts,
+    aggregateRunMetrics,
+    pruneRetention,
     abortRun,
   }
 })
