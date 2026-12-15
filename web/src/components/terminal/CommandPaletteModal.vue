@@ -32,6 +32,7 @@ const emit = defineEmits<{
   (e: 'openTools', tab: 'worktrees' | 'vault' | 'cron'): void
   (e: 'openSnippets', tab: 'snippets' | 'context'): void
   (e: 'openQuickSearch', mode: 'files' | 'history'): void
+  (e: 'openAssemble'): void
   (e: 'openSettings'): void
 }>()
 
@@ -217,6 +218,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Cross-Desk Clipboard',
       subtitle: 'Sync snippets and logs across Local, remote Desks, and mobile',
       run: () => emit('openClipboard'),
+    },
+    {
+      id: 'act-assemble',
+      category: 'Action',
+      title: 'Open Nio Assemble (Nio Rhino Orchestrator)',
+      subtitle: 'Assign Planning, Developing, Verifying, and Auditing roles across Desks',
+      run: () => emit('openAssemble'),
     },
     {
       id: 'act-pipelines',

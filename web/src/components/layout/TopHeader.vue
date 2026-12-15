@@ -26,6 +26,7 @@ const AlertRulesModal = defineAsyncComponent(() => import('../terminal/AlertRule
 const PipelineRunnerModal = defineAsyncComponent(() => import('../terminal/PipelineRunnerModal.vue'))
 const SnippetsContextModal = defineAsyncComponent(() => import('../terminal/SnippetsContextModal.vue'))
 const QuickSearchModal = defineAsyncComponent(() => import('../terminal/QuickSearchModal.vue'))
+const AssembleModal = defineAsyncComponent(() => import('../terminal/AssembleModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -53,6 +54,7 @@ const showHandoffModal = ref(false)
 const showProfilesModal = ref(false)
 const showAlertsModal = ref(false)
 const showPipelinesModal = ref(false)
+const showAssembleModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -83,7 +85,57 @@ function openTools(tab: 'worktrees' | 'vault' | 'cron') {
   showSettingsModal.value = false
   showToolsModal.value = true
 }
-const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sharing' | 'sync'>('agent')
+const settingsTab = ref<'agent' | 'appearance' | 'terminal' | 'sharing' | 'gpu' | 'sync'>('agent')
+
+const gpuLoading = ref(false)
+const gpuDevices = ref<Array<{ name: string; vendor: string; vram_total_mb: number; vram_free_mb: number; utilization_pct?: number; temperature_c?: number }>>([])
+const gpuBackend = ref('none')
+const gpuConfig = ref({
+  enabled: false,
+  is_hub: false,
+  hub_desk_id: 'local',
+  ollama_url: 'http://127.0.0.1:11434',
+  openai_base_url: '',
+})
+const gpuSaveStatus = ref('')
+
+async function loadGpuHub() {
+  gpuLoading.value = true
+  gpuSaveStatus.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/gpu/hub'))
+    const data = await res.json()
+    if (data?.ok) {
+      if (data.gpu) {
+        gpuDevices.value = Array.isArray(data.gpu.devices) ? data.gpu.devices : []
+        gpuBackend.value = data.gpu.backend || 'none'
+      }
+      if (data.config) {
+        gpuConfig.value = { ...gpuConfig.value, ...data.config }
+      }
+    }
+  } catch {
+  } finally {
+    gpuLoading.value = false
+  }
+}
+
+async function saveGpuConfig() {
+  gpuSaveStatus.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl('local', '/api/gpu/config'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(gpuConfig.value),
+    })
+    const data = await res.json()
+    if (data?.ok) {
+      gpuSaveStatus.value = 'Saved Shared GPU config.'
+    }
+  } catch {
+    gpuSaveStatus.value = 'Failed to save GPU config.'
+  }
+}
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
   if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return
@@ -386,6 +438,18 @@ function saveEdit() {
         </span>
       </Button>
 
+      <!-- Nio Assemble -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showAssembleModal = !showAssembleModal"
+        title="Nio Assemble — Multi-Agent Orchestrator"
+        class="h-7 px-2 gap-1 text-[11px] text-primary hover:text-primary shrink-0"
+      >
+        <HugeiconsIcon :icon="Robot01Icon" class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline">Assemble</span>
+      </Button>
+
       <!-- Agentic Pipeline Runner -->
       <Button
         variant="ghost"
@@ -460,7 +524,7 @@ function saveEdit() {
       <Button
         variant="ghost"
         size="icon"
-        @click="showSettingsModal = !showSettingsModal; if (showSettingsModal) loadDiscoveryConfig()"
+        @click="showSettingsModal = !showSettingsModal; if (showSettingsModal) { loadDiscoveryConfig(); loadGpuHub() }"
         title="NioCM Settings"
         class="h-7 w-7 text-muted-foreground hover:text-foreground"
       >
@@ -491,6 +555,7 @@ function saveEdit() {
                   { id: 'appearance', label: 'Appearance' },
                   { id: 'terminal', label: 'Terminal' },
                   { id: 'sharing', label: 'Memory & Storage' },
+                  { id: 'gpu', label: 'Shared GPU' },
                   { id: 'sync', label: 'Sync' },
                 ]"
                 :key="tab.id"
@@ -766,6 +831,72 @@ function saveEdit() {
               </div>
             </div>
 
+            <!-- Tab: Shared GPU -->
+            <div v-else-if="settingsTab === 'gpu'" class="space-y-4">
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Detected Local GPU Hardware</p>
+                    <p class="text-[11px] text-muted-foreground">Backend: {{ gpuBackend }}</p>
+                  </div>
+                  <Button variant="outline" size="sm" :disabled="gpuLoading" @click="loadGpuHub">
+                    {{ gpuLoading ? 'Probing...' : 'Refresh' }}
+                  </Button>
+                </div>
+                <div v-if="gpuDevices.length === 0" class="text-[11px] text-muted-foreground">
+                  No local CUDA/Metal GPU detected on this Desk. You can still connect this Desk to a remote GPU Hub below.
+                </div>
+                <div v-else class="space-y-1.5">
+                  <div
+                    v-for="(dev, idx) in gpuDevices"
+                    :key="idx"
+                    class="rounded border border-border bg-background px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span class="font-medium text-foreground">{{ dev.name }}</span>
+                    <span class="font-mono text-[11px] text-muted-foreground">
+                      <template v-if="dev.vram_total_mb > 0">{{ Math.round(dev.vram_total_mb / 1024) }} GB VRAM</template>
+                      <template v-if="dev.utilization_pct !== undefined"> · {{ dev.utilization_pct }}% util</template>
+                      <template v-if="dev.temperature_c !== undefined"> · {{ dev.temperature_c }}°C</template>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Enable Shared GPU Hub</p>
+                    <p class="text-[11px] text-muted-foreground">Advertise GPU inference endpoints to Nio Assemble stages &amp; remote Desks.</p>
+                  </div>
+                  <input v-model="gpuConfig.enabled" type="checkbox" class="h-4 w-4 accent-primary shrink-0" />
+                </div>
+
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Designate This Desk as GPU Hub</p>
+                    <p class="text-[11px] text-muted-foreground">Route "Run on GPU Hub" stages to this machine.</p>
+                  </div>
+                  <input v-model="gpuConfig.is_hub" type="checkbox" class="h-4 w-4 accent-primary shrink-0" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label class="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                    <span>Ollama Endpoint (OLLAMA_HOST)</span>
+                    <input v-model="gpuConfig.ollama_url" type="text" class="h-8 rounded border border-border bg-background px-2 text-xs font-mono text-foreground" />
+                  </label>
+                  <label class="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                    <span>OpenAI-Compatible Base URL</span>
+                    <input v-model="gpuConfig.openai_base_url" type="text" placeholder="http://100.x.x.x:8000/v1" class="h-8 rounded border border-border bg-background px-2 text-xs font-mono text-foreground" />
+                  </label>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] text-emerald-500">{{ gpuSaveStatus }}</span>
+                  <Button size="sm" @click="saveGpuConfig">Save GPU Config</Button>
+                </div>
+              </div>
+            </div>
+
             <!-- Tab 5: Sync (Export / Import) -->
             <div v-else class="space-y-4">
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
@@ -877,6 +1008,7 @@ function saveEdit() {
       @openProfiles="showProfilesModal = true"
       @openAlerts="showAlertsModal = true"
       @openPipelines="showPipelinesModal = true"
+      @openAssemble="showAssembleModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -887,6 +1019,8 @@ function saveEdit() {
       @close="showQuickSearch = false"
       @openFile="handleQuickOpenFile"
     />
+
+    <AssembleModal v-if="showAssembleModal" @close="showAssembleModal = false" />
   </header>
 </template>
 

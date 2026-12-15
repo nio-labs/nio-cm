@@ -1,10 +1,13 @@
+mod agents;
 mod alerts;
+mod assemble;
 mod clipboard;
 mod cron;
 mod desk;
 mod discovery;
 mod doctor;
 mod files;
+mod gpu;
 mod handoff;
 mod history;
 mod memory;
@@ -277,6 +280,25 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
             axum::routing::delete(sandbox::destroy_sandbox_handler),
         )
         .route("/api/diagnostics", get(doctor::diagnostics_handler))
+        .route("/api/agents/status", get(agents::agents_status_handler))
+        .route("/api/gpu/info", get(gpu::gpu_info_handler))
+        .route(
+            "/api/gpu/config",
+            get(gpu::get_gpu_config_handler).post(gpu::set_gpu_config_handler),
+        )
+        .route("/api/gpu/hub", get(gpu::gpu_hub_handler))
+        .route(
+            "/api/assemble/runs",
+            get(assemble::list_assemble_runs_handler).post(assemble::create_assemble_run_handler),
+        )
+        .route(
+            "/api/assemble/runs/:id/stage",
+            post(assemble::update_assemble_stage_handler),
+        )
+        .route(
+            "/api/assemble/runs/:id/abort",
+            post(assemble::abort_assemble_run_handler),
+        )
         .route(
             "/api/toolpacks",
             get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
@@ -610,6 +632,11 @@ mod tests {
             "/api/panes/status",
             "/api/snapshots",
             "/api/desk/pair",
+            "/api/agents/status",
+            "/api/gpu/info",
+            "/api/gpu/config",
+            "/api/gpu/hub",
+            "/api/assemble/runs",
         ] {
             let unauth = app
                 .clone()

@@ -25,6 +25,22 @@ const detailDesk = computed(() => (detailDeskId.value ? deskStore.getDesk(detail
 const fwdRemotePort = ref<number>(3000)
 const fwdLocalPort = ref<number>(3000)
 const fwdError = ref('')
+const detailGpuLabel = ref('')
+
+async function refreshDetailGpu(deskId: string) {
+  detailGpuLabel.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(deskId, '/api/gpu/info'))
+    const data = await res.json()
+    const devs = data?.gpu?.devices
+    if (Array.isArray(devs) && devs.length > 0) {
+      const d = devs[0]
+      const vram = d.vram_total_mb > 0 ? ` · ${Math.round(d.vram_total_mb / 1024)} GB` : ''
+      const util = typeof d.utilization_pct === 'number' ? ` · ${d.utilization_pct}%` : ''
+      detailGpuLabel.value = `${d.name}${vram}${util}`
+    }
+  } catch {}
+}
 
 async function refreshPortForwards() {
   await tunnelStore.refreshForwards()
@@ -32,8 +48,10 @@ async function refreshPortForwards() {
 
 watch(detailDeskId, (id) => {
   fwdError.value = ''
+  detailGpuLabel.value = ''
   if (id) {
     void refreshPortForwards()
+    void refreshDetailGpu(id)
   }
 })
 
@@ -934,6 +952,10 @@ function saveEdit() {
         <div v-if="detailDesk.cpu_cores" class="flex items-center justify-between py-1.5 border-b border-border/50">
           <span class="text-muted-foreground">CPU cores</span>
           <span class="font-mono text-foreground">{{ detailDesk.cpu_cores }}</span>
+        </div>
+        <div v-if="detailGpuLabel" class="flex items-center justify-between py-1.5 border-b border-border/50">
+          <span class="text-muted-foreground">GPU</span>
+          <span class="font-mono text-emerald-500 truncate max-w-[220px]" :title="detailGpuLabel">{{ detailGpuLabel }}</span>
         </div>
         <div class="flex items-center justify-between py-1.5 border-b border-border/50">
           <span class="text-muted-foreground">Transport</span>
