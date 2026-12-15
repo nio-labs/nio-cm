@@ -185,7 +185,12 @@ export const useGridStore = defineStore('grid', () => {
     switchPaneAgent(id, 'bash')
   }
 
-  function switchPaneAgent(id: string, command: string, args?: string[]) {
+  function switchPaneAgent(
+    id: string,
+    command: string,
+    args?: string[],
+    env?: Record<string, string>
+  ) {
     const pane = activePanes.value.find((item) => item.id === id)
     if (!pane) return
 
@@ -194,6 +199,7 @@ export const useGridStore = defineStore('grid', () => {
     pane.sessionId = `${id}-${command}-${Date.now()}`
     pane.shell = command
     pane.args = args
+    pane.env = env && Object.keys(env).length > 0 ? env : undefined
     pane.title = isAgent ? `${label} Agent #${pane.sequenceId}` : `Terminal #${pane.sequenceId}`
     pane.status = isAgent ? 'agent' : 'idle'
     pane.agentMetadata = command === 'nio' ? { model: 'kilo-auto', mode: 'build' } : undefined

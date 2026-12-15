@@ -56,6 +56,7 @@ export interface TerminalPane {
   title: string
   shell: string // "nio", "bash", "zsh", "sh"
   args?: string[]
+  env?: Record<string, string>
   cwd?: string
   status: PaneStatus
   agentMetadata?: AgentMetadata

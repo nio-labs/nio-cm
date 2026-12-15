@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { buildAgentCliArgs, useAssembleStore } from './assembleStore'
+import {
+  buildAgentCliArgs,
+  buildPromptWithHandoff,
+  stripAnsi,
+  useAssembleStore,
+} from './assembleStore'
 import { useGridStore } from './gridStore'
 
 const sendCommandMock = vi.fn().mockResolvedValue({})
@@ -19,6 +24,59 @@ describe('buildAgentCliArgs', () => {
       'claude-3-7-sonnet',
       '--dangerously-skip-permissions',
     ])
+  })
+})
+
+describe('stripAnsi & buildPromptWithHandoff', () => {
+  it('strips ANSI sequences and includes completed prior stage outputs', () => {
+    expect(stripAnsi('\x1b[32mDone\x1b[0m\r\n')).toBe('Done\n')
+
+    const run = {
+      id: 'asm_handoff',
+      goal: 'Ship feature',
+      cwd: '/tmp/app',
+      status: 'running',
+      created_at_ms: 1,
+      stages: [
+        {
+          config: {
+            role: 'planning' as const,
+            enabled: true,
+            agent: 'claude',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: false,
+            use_gpu_hub: false,
+          },
+          status: 'completed',
+          prompt: 'Plan it',
+          handoff_id: '',
+          output: 'Architecture: add /healthz route.',
+        },
+        {
+          config: {
+            role: 'developing' as const,
+            enabled: true,
+            agent: 'codex',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: false,
+            use_gpu_hub: false,
+          },
+          status: 'pending',
+          prompt: 'Implement it',
+          handoff_id: '',
+          output: '',
+        },
+      ],
+    }
+
+    const prompt = buildPromptWithHandoff(run, run.stages[1])
+    expect(prompt).toContain('Implement it')
+    expect(prompt).toContain('[Previous Stage Context]')
+    expect(prompt).toContain('[planning output]:\nArchitecture: add /healthz route.')
   })
 })
 
@@ -128,6 +186,108 @@ describe('useAssembleStore', () => {
     expect(store.activeStageRole).toBe('developing')
     expect(gridStore.activePanes).toHaveLength(2)
     expect(gridStore.activePanes[1].shell).toBe('codex')
+
+    vi.unstubAllGlobals()
+  })
+
+  it('uses worktree_path cwd across all stages and passes stage env to spawned panes', async () => {
+    const store = useAssembleStore()
+    const gridStore = useGridStore()
+
+    const worktreeRun = {
+      id: 'asm_wt',
+      goal: 'Add GPU support',
+      cwd: '/tmp/app',
+      worktree_branch: 'assemble-1',
+      worktree_path: '/tmp/app-wt',
+      status: 'running',
+      created_at_ms: 1,
+      stages: [
+        {
+          config: {
+            role: 'developing',
+            enabled: true,
+            agent: 'nio',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: true,
+            use_gpu_hub: true,
+          },
+          status: 'pending',
+          prompt: 'Implement GPU support',
+          env: { OLLAMA_HOST: 'http://10.0.0.5:11434' },
+          handoff_id: '',
+          output: '',
+        },
+        {
+          config: {
+            role: 'verifying',
+            enabled: true,
+            agent: 'claude',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: false,
+            use_gpu_hub: false,
+          },
+          status: 'pending',
+          prompt: 'Verify GPU support',
+          env: {},
+          handoff_id: '',
+          output: '',
+        },
+      ],
+    }
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ json: async () => ({ ok: true, run: worktreeRun }) })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...worktreeRun,
+            stages: [{ ...worktreeRun.stages[0], status: 'running' }, worktreeRun.stages[1]],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...worktreeRun,
+            stages: [{ ...worktreeRun.stages[0], status: 'completed' }, worktreeRun.stages[1]],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...worktreeRun,
+            stages: [
+              { ...worktreeRun.stages[0], status: 'completed' },
+              { ...worktreeRun.stages[1], status: 'running' },
+            ],
+          },
+        }),
+      })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    await store.launchRun({
+      goal: 'Add GPU support',
+      cwd: '/tmp/app',
+      stages: worktreeRun.stages.map((s) => s.config as any),
+    })
+
+    expect(gridStore.activePanes[0].cwd).toBe('/tmp/app-wt')
+    expect(gridStore.activePanes[0].env).toEqual({ OLLAMA_HOST: 'http://10.0.0.5:11434' })
+
+    await store.completeActiveStageAndAdvance()
+    expect(gridStore.activePanes[1].cwd).toBe('/tmp/app-wt')
+    expect(gridStore.activePanes[1].env).toBeUndefined()
 
     vi.unstubAllGlobals()
   })

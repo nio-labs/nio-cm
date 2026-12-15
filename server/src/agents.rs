@@ -145,11 +145,27 @@ fn has_any_env(keys: &[&str]) -> bool {
     })
 }
 
-fn has_any_config_dir(home: Option<&Path>, dirs: &[&str]) -> bool {
+fn has_nonempty_config_dir(home: Option<&Path>, dirs: &[&str]) -> bool {
     let Some(h) = home else {
         return false;
     };
-    dirs.iter().any(|rel| h.join(rel).exists())
+    dirs.iter().any(|rel| {
+        let dir = h.join(rel);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            if path.is_file() {
+                path.metadata().map(|m| m.len() > 0).unwrap_or(false)
+            } else {
+                path.is_dir()
+                    && std::fs::read_dir(&path)
+                        .map(|mut sub| sub.next().is_some())
+                        .unwrap_or(false)
+            }
+        })
+    })
 }
 
 pub fn probe_all_agents() -> Vec<AgentReadiness> {
@@ -159,7 +175,7 @@ pub fn probe_all_agents() -> Vec<AgentReadiness> {
         .map(|spec| {
             let installed = find_binary_in_path(spec.command);
             let has_auth =
-                has_any_env(spec.env_keys) || has_any_config_dir(home.as_deref(), spec.config_dirs);
+                has_any_env(spec.env_keys) || has_nonempty_config_dir(home.as_deref(), spec.config_dirs);
             let (status, ready) = classify_readiness(installed, has_auth);
             AgentReadiness {
                 id: spec.id.to_string(),
@@ -207,5 +223,17 @@ mod tests {
         assert!(list.iter().any(|a| a.id == "nio"));
         assert!(list.iter().any(|a| a.id == "claude"));
         assert!(list.iter().any(|a| a.id == "codex"));
+    }
+
+    #[test]
+    fn empty_config_dir_does_not_count_as_auth() {
+        let tmp = std::env::temp_dir().join(format!("niocm_agent_probe_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".claude")).unwrap();
+        assert!(!has_nonempty_config_dir(Some(&tmp), &[".claude"]));
+
+        std::fs::write(tmp.join(".claude").join("credentials.json"), "{}").unwrap();
+        assert!(has_nonempty_config_dir(Some(&tmp), &[".claude"]));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

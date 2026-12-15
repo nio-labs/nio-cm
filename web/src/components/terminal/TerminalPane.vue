@@ -1089,6 +1089,7 @@ onMounted(async () => {
           sessionId: props.pane.sessionId,
           shell: isBridgeLaunch ? 'nio' : props.pane.shell,
           args: props.pane.args,
+          env: props.pane.env,
           cwd: props.pane.cwd,
           cols,
           rows,

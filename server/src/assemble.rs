@@ -8,6 +8,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
+    collections::HashMap,
     fs,
     path::PathBuf,
     sync::{LazyLock, Mutex},
@@ -55,6 +56,8 @@ pub struct AssembleStageState {
     pub status: String,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
     #[serde(default)]
     pub handoff_id: String,
     #[serde(default)]
@@ -140,6 +143,21 @@ fn save_runs(runs: &[AssembleRun]) {
     }
 }
 
+pub fn build_stage_env(use_gpu_hub: bool, gpu_cfg: &gpu::GpuConfig) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    if use_gpu_hub && gpu_cfg.enabled {
+        let ollama = gpu_cfg.ollama_url.trim();
+        if !ollama.is_empty() {
+            env.insert("OLLAMA_HOST".to_string(), ollama.to_string());
+        }
+        let openai = gpu_cfg.openai_base_url.trim();
+        if !openai.is_empty() {
+            env.insert("OPENAI_BASE_URL".to_string(), openai.to_string());
+        }
+    }
+    env
+}
+
 pub fn build_stage_prompt(
     role: &AssembleRole,
     goal: &str,
@@ -147,13 +165,18 @@ pub fn build_stage_prompt(
     use_gpu_hub: bool,
     gpu_cfg: &gpu::GpuConfig,
 ) -> String {
-    let gpu_note = if use_gpu_hub && gpu_cfg.enabled && !gpu_cfg.ollama_url.trim().is_empty() {
-        format!(
-            " GPU Hub inference endpoint available at OLLAMA_HOST={}.",
-            gpu_cfg.ollama_url.trim()
-        )
-    } else {
+    let stage_env = build_stage_env(use_gpu_hub, gpu_cfg);
+    let mut hints = Vec::new();
+    if let Some(v) = stage_env.get("OLLAMA_HOST") {
+        hints.push(format!("OLLAMA_HOST={v}"));
+    }
+    if let Some(v) = stage_env.get("OPENAI_BASE_URL") {
+        hints.push(format!("OPENAI_BASE_URL={v}"));
+    }
+    let gpu_note = if hints.is_empty() {
         String::new()
+    } else {
+        format!(" GPU Hub inference endpoint available ({}).", hints.join(", "))
     };
     match role {
         AssembleRole::Planning => format!(
@@ -207,10 +230,13 @@ pub fn create_run(req: CreateAssembleRunRequest) -> Result<AssembleRun, String> 
         if worktree_branch.is_empty() {
             worktree_branch = format!("assemble-{now}");
         }
-        if let Ok(created_path) = worktree::create_worktree_sync(&expanded_cwd, &worktree_branch) {
-            worktree_path = created_path;
-        } else {
-            worktree_branch.clear();
+        match worktree::create_worktree_sync(&expanded_cwd, &worktree_branch) {
+            Ok(created_path) => {
+                worktree_path = created_path;
+            }
+            Err(err) => {
+                return Err(format!("Failed to create worktree '{worktree_branch}': {err}"));
+            }
         }
     }
 
@@ -231,10 +257,16 @@ pub fn create_run(req: CreateAssembleRunRequest) -> Result<AssembleRun, String> 
             } else {
                 String::new()
             };
+            let env = if cfg.enabled {
+                build_stage_env(cfg.use_gpu_hub, &gpu_cfg)
+            } else {
+                HashMap::new()
+            };
             AssembleStageState {
                 config: cfg,
                 status,
                 prompt,
+                env,
                 handoff_id: String::new(),
                 output: String::new(),
                 started_at_ms: 0,
@@ -409,6 +441,21 @@ mod tests {
         assert!(p.contains("Developing Stage"));
         assert!(p.contains("Add /healthz endpoint"));
         assert!(p.contains("OLLAMA_HOST=http://10.0.0.5:11434"));
+    }
+
+    #[test]
+    fn build_stage_env_populates_gpu_hub_vars() {
+        let cfg = gpu::GpuConfig {
+            enabled: true,
+            is_hub: true,
+            hub_desk_id: "gpu-box".to_string(),
+            ollama_url: "http://10.0.0.5:11434".to_string(),
+            openai_base_url: "http://10.0.0.5:8000/v1".to_string(),
+        };
+        let env = build_stage_env(true, &cfg);
+        assert_eq!(env.get("OLLAMA_HOST").map(String::as_str), Some("http://10.0.0.5:11434"));
+        assert_eq!(env.get("OPENAI_BASE_URL").map(String::as_str), Some("http://10.0.0.5:8000/v1"));
+        assert!(build_stage_env(false, &cfg).is_empty());
     }
 
     #[test]

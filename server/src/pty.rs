@@ -189,6 +189,19 @@ impl PtyManager {
         cols: u32,
         rows: u32,
     ) -> Result<PtySession, String> {
+        self.spawn_with_env(session_id, shell, args, cwd, cols, rows, None)
+    }
+
+    pub fn spawn_with_env(
+        &mut self,
+        session_id: String,
+        shell: Option<String>,
+        args: Option<Vec<String>>,
+        cwd: Option<String>,
+        cols: u32,
+        rows: u32,
+        env: Option<HashMap<String, String>>,
+    ) -> Result<PtySession, String> {
         if let Some(existing) = self.sessions.get(&session_id) {
             let is_exited = existing.state.lock().map(|st| st.exited).unwrap_or(true);
             if !is_exited {
@@ -308,6 +321,14 @@ impl PtyManager {
         cmd.env("TERM_PROGRAM", "NioCM");
         cmd.env("NIOCM_MCP_URL", crate::handoff::mcp_url());
         cmd.env("NIOCM_SESSION_ID", &session_id);
+        if let Some(extra_env) = env {
+            for (k, v) in extra_env {
+                let key = k.trim();
+                if !key.is_empty() {
+                    cmd.env(key, v);
+                }
+            }
+        }
         let is_real_shell = ["bash", "zsh", "sh", "fish"]
             .iter()
             .any(|s| shell_path.ends_with(s));

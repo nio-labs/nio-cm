@@ -34,6 +34,7 @@ export interface AssembleStageState {
   config: AssembleStageInput
   status: string
   prompt: string
+  env?: Record<string, string>
   handoff_id: string
   output: string
 }
@@ -47,6 +48,23 @@ export interface AssembleRun {
   status: string
   stages: AssembleStageState[]
   created_at_ms: number
+}
+
+export function stripAnsi(text: string): string {
+  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '')
+}
+
+export function buildPromptWithHandoff(run: AssembleRun, stage: AssembleStageState): string {
+  const idx = run.stages.findIndex((s) => s.config.role === stage.config.role)
+  const prior = (idx > 0 ? run.stages.slice(0, idx) : []).filter(
+    (s) => s.status === 'completed' && s.output && s.output.trim().length > 0
+  )
+  if (prior.length === 0) return stage.prompt
+  const contextBlocks = prior.map((s) => {
+    const tail = s.output.trim().slice(-1200)
+    return `[${s.config.role} output]:\n${tail}`
+  })
+  return `${stage.prompt}\n\n[Previous Stage Context]\n${contextBlocks.join('\n\n')}`
 }
 
 export function buildAgentCliArgs(model: string, extraFlags: string): string[] | undefined {
@@ -81,7 +99,27 @@ export const useAssembleStore = defineStore('assemble', () => {
   const statusMsg = ref('')
 
   let stageStartedAt = 0
+  let stageGeneration = 0
+  let promptDelivered = false
   let advancing = false
+  let activeStageSessionId = ''
+  let activeStageOutput = ''
+
+  if (typeof (ws as { onEvent?: unknown }).onEvent === 'function') {
+    ;(
+      ws as { onEvent: (ev: string, cb: (p: { sessionId?: string; data?: string }) => void) => void }
+    ).onEvent('pty_output', (payload) => {
+      if (
+        !activeStageRole.value ||
+        !activeStageSessionId ||
+        payload?.sessionId !== activeStageSessionId ||
+        typeof payload?.data !== 'string'
+      ) {
+        return
+      }
+      activeStageOutput = (activeStageOutput + stripAnsi(payload.data)).slice(-4000)
+    })
+  }
 
   async function probeDesks(deskIds: string[]) {
     probing.value = true
@@ -118,7 +156,8 @@ export const useAssembleStore = defineStore('assemble', () => {
     runId: string,
     role: AssembleRole,
     status: string,
-    handoffId?: string
+    handoffId?: string,
+    output?: string
   ): Promise<AssembleRun | null> {
     try {
       const res = await fetch(
@@ -126,7 +165,7 @@ export const useAssembleStore = defineStore('assemble', () => {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role, status, handoff_id: handoffId }),
+          body: JSON.stringify({ role, status, handoff_id: handoffId, output }),
         }
       )
       const data = await res.json()
@@ -155,16 +194,20 @@ export const useAssembleStore = defineStore('assemble', () => {
     const role = nextStage.config.role
     const deskId = nextStage.config.desk_id || 'local'
     const agentCmd = nextStage.config.agent || 'nio'
-    const effectiveCwd =
-      role === 'developing' && run.worktree_path ? run.worktree_path : run.cwd
+    const effectiveCwd = run.worktree_path || run.cwd
+    const stageEnv = nextStage.env && Object.keys(nextStage.env).length > 0 ? nextStage.env : undefined
 
-    // Reuse an existing idle/done matching pane on that Desk, or spawn a new agent pane
-    let pane = gridStore.activePanes.find(
-      (p) =>
-        (p.deskId || 'local') === deskId &&
-        p.shell === agentCmd &&
-        queueStore.paneStatuses[p.id] !== 'running'
-    )
+    // Reuse an existing idle/done matching pane on that Desk only when cwd and env match,
+    // otherwise spawn a new agent pane in the target worktree/env.
+    let pane = !stageEnv
+      ? gridStore.activePanes.find(
+          (p) =>
+            (p.deskId || 'local') === deskId &&
+            p.shell === agentCmd &&
+            (p.cwd || '~') === effectiveCwd &&
+            queueStore.paneStatuses[p.id] !== 'running'
+        )
+      : undefined
     let isNewPane = false
     if (!pane) {
       const created = gridStore.addAgentPane(`${role}: ${agentCmd}`, effectiveCwd, deskId)
@@ -174,36 +217,52 @@ export const useAssembleStore = defineStore('assemble', () => {
         return
       }
       const cliArgs = buildAgentCliArgs(nextStage.config.model, nextStage.config.extra_flags)
-      gridStore.switchPaneAgent(created.id, agentCmd, cliArgs)
+      gridStore.switchPaneAgent(created.id, agentCmd, cliArgs, stageEnv)
       pane = created
       isNewPane = true
     }
 
     stagePaneIds.value = { ...stagePaneIds.value, [role]: pane.id }
     activeStageRole.value = role
+    activeStageSessionId = pane.sessionId
+    activeStageOutput = ''
     stageStartedAt = Date.now()
+    promptDelivered = false
+    const currentGen = ++stageGeneration
     queueStore.setPaneStatus(pane.id, 'running')
 
     await updateStageRemote(run.id, role, 'running')
     statusMsg.value = `Running ${role} (${agentCmd} @ ${deskStore.deskLabel(deskId)})...`
 
-    const sendPrompt = async () => {
-      if (!pane?.sessionId) return
-      await ws
-        .sendCommand(
+    const fullPrompt = buildPromptWithHandoff(run, nextStage)
+    const deliverPrompt = async (attemptsLeft: number, delayMs: number): Promise<void> => {
+      if (currentGen !== stageGeneration || !pane?.sessionId) return
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs))
+      }
+      if (currentGen !== stageGeneration || !pane?.sessionId) return
+      try {
+        await ws.sendCommand(
           'pty_write',
-          { sessionId: pane.sessionId, data: `${nextStage.prompt}\r` },
+          { sessionId: pane.sessionId, data: `${fullPrompt}\r` },
           deskId
         )
-        .catch(() => {})
+        if (currentGen === stageGeneration) {
+          promptDelivered = true
+        }
+      } catch {
+        if (attemptsLeft > 1 && currentGen === stageGeneration) {
+          void deliverPrompt(attemptsLeft - 1, 400)
+        } else if (currentGen === stageGeneration) {
+          errorMsg.value = `Failed to deliver prompt to ${role} pane.`
+        }
+      }
     }
 
     if (isNewPane) {
-      setTimeout(() => {
-        void sendPrompt()
-      }, 1500)
+      void deliverPrompt(12, 400)
     } else {
-      await sendPrompt()
+      await deliverPrompt(3, 0)
     }
   }
 
@@ -251,10 +310,15 @@ export const useAssembleStore = defineStore('assemble', () => {
     if (advancing || !activeRun.value || !activeStageRole.value) return
     advancing = true
     try {
+      const capturedOutput = activeStageOutput.trim() || undefined
+      activeStageOutput = ''
+      activeStageSessionId = ''
       const updated = await updateStageRemote(
         activeRun.value.id,
         activeStageRole.value,
-        'completed'
+        'completed',
+        undefined,
+        capturedOutput
       )
       if (updated) {
         await startNextPendingStage(updated)
@@ -278,6 +342,10 @@ export const useAssembleStore = defineStore('assemble', () => {
       if (data?.ok && data.run) {
         activeRun.value = data.run
         activeStageRole.value = null
+        activeStageSessionId = ''
+        activeStageOutput = ''
+        promptDelivered = false
+        stageGeneration++
         statusMsg.value = `Aborted ${data.run.id}.`
         await loadRuns()
       }
@@ -301,14 +369,17 @@ export const useAssembleStore = defineStore('assemble', () => {
     if (!activeRun.value || activeRun.value.status !== 'running' || !activeStageRole.value) {
       return
     }
-    if (Date.now() - stageStartedAt < 2500) return
-    if (st === 'done' || st === 'idle') {
-      void completeActiveStageAndAdvance()
-    } else if (st === 'error') {
+    if (st === 'error') {
       const failedRole = activeStageRole.value
       activeStageRole.value = null
+      promptDelivered = false
       errorMsg.value = `Stage ${failedRole} exited with an error.`
       void updateStageRemote(activeRun.value.id, failedRole, 'failed')
+      return
+    }
+    if (!promptDelivered || Date.now() - stageStartedAt < 1500) return
+    if (st === 'done' || st === 'idle') {
+      void completeActiveStageAndAdvance()
     }
   })
 

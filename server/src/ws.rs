@@ -247,12 +247,17 @@ async fn handle_command(
             let cwd = args["cwd"].as_str().map(|s| s.to_string());
             let cols = args["cols"].as_u64().unwrap_or(80) as u32;
             let rows = args["rows"].as_u64().unwrap_or(24) as u32;
+            let env = args["env"].as_object().map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect::<std::collections::HashMap<String, String>>()
+            });
 
             let (sub_tx, sub_rx) = mpsc::channel::<SubMsg>(128);
 
             let res = {
                 let mut mgr = pty_manager.lock().await;
-                mgr.spawn(session_id.clone(), shell, raw_args, cwd, cols, rows)?
+                mgr.spawn_with_env(session_id.clone(), shell, raw_args, cwd, cols, rows, env)?
             };
 
             // Attach subscriber
