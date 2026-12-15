@@ -30,6 +30,7 @@ const AssembleModal = defineAsyncComponent(() => import('../terminal/AssembleMod
 const BakeoffModal = defineAsyncComponent(() => import('../terminal/BakeoffModal.vue'))
 const CheckpointsModal = defineAsyncComponent(() => import('../terminal/CheckpointsModal.vue'))
 const VoicePromptModal = defineAsyncComponent(() => import('../terminal/VoicePromptModal.vue'))
+const FleetRunnerModal = defineAsyncComponent(() => import('../terminal/FleetRunnerModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -61,6 +62,7 @@ const showAssembleModal = ref(false)
 const showBakeoffModal = ref(false)
 const showCheckpointsModal = ref(false)
 const showVoiceModal = ref(false)
+const showFleetModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -479,6 +481,17 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Checkpoints</span>
+      </Button>
+
+      <!-- Distributed Fleet Runner -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showFleetModal = !showFleetModal"
+        title="Distributed Fleet Runner (Multi-Desk Matrix)"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Fleet</span>
       </Button>
 
       <!-- Push-to-Talk Prompt Bar -->
@@ -1054,6 +1067,7 @@ function saveEdit() {
       @openBakeoff="showBakeoffModal = true"
       @openCheckpoints="showCheckpointsModal = true"
       @openVoice="showVoiceModal = true"
+      @openFleet="showFleetModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1069,6 +1083,7 @@ function saveEdit() {
     <BakeoffModal v-if="showBakeoffModal" @close="showBakeoffModal = false" />
     <CheckpointsModal v-if="showCheckpointsModal" @close="showCheckpointsModal = false" />
     <VoicePromptModal v-if="showVoiceModal" @close="showVoiceModal = false" />
+    <FleetRunnerModal v-if="showFleetModal" @close="showFleetModal = false" />
   </header>
 </template>
 

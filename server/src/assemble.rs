@@ -176,7 +176,10 @@ pub fn build_stage_prompt(
     let gpu_note = if hints.is_empty() {
         String::new()
     } else {
-        format!(" GPU Hub inference endpoint available ({}).", hints.join(", "))
+        format!(
+            " GPU Hub inference endpoint available ({}).",
+            hints.join(", ")
+        )
     };
     match role {
         AssembleRole::Planning => format!(
@@ -235,7 +238,9 @@ pub fn create_run(req: CreateAssembleRunRequest) -> Result<AssembleRun, String> 
                 worktree_path = created_path;
             }
             Err(err) => {
-                return Err(format!("Failed to create worktree '{worktree_branch}': {err}"));
+                return Err(format!(
+                    "Failed to create worktree '{worktree_branch}': {err}"
+                ));
             }
         }
     }
@@ -453,8 +458,14 @@ mod tests {
             openai_base_url: "http://10.0.0.5:8000/v1".to_string(),
         };
         let env = build_stage_env(true, &cfg);
-        assert_eq!(env.get("OLLAMA_HOST").map(String::as_str), Some("http://10.0.0.5:11434"));
-        assert_eq!(env.get("OPENAI_BASE_URL").map(String::as_str), Some("http://10.0.0.5:8000/v1"));
+        assert_eq!(
+            env.get("OLLAMA_HOST").map(String::as_str),
+            Some("http://10.0.0.5:11434")
+        );
+        assert_eq!(
+            env.get("OPENAI_BASE_URL").map(String::as_str),
+            Some("http://10.0.0.5:8000/v1")
+        );
         assert!(build_stage_env(false, &cfg).is_empty());
     }
 

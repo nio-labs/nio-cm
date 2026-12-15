@@ -34,6 +34,7 @@ const emit = defineEmits<{
   (e: 'openQuickSearch', mode: 'files' | 'history'): void
   (e: 'openAssemble'): void
   (e: 'openBakeoff'): void
+  (e: 'openFleet'): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
   (e: 'openSettings'): void
@@ -235,6 +236,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Side-by-Side Agent Bake-Off',
       subtitle: 'Run 1 prompt across 2 agents in isolated worktrees and pick the winner',
       run: () => emit('openBakeoff'),
+    },
+    {
+      id: 'act-fleet',
+      category: 'Action',
+      title: 'Open Distributed Fleet Runner',
+      subtitle: 'Run Playwright, Vitest, Cargo, or builds across 2-3 or all Desks simultaneously',
+      run: () => emit('openFleet'),
     },
     {
       id: 'act-checkpoints',

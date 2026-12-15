@@ -174,8 +174,8 @@ pub fn probe_all_agents() -> Vec<AgentReadiness> {
         .iter()
         .map(|spec| {
             let installed = find_binary_in_path(spec.command);
-            let has_auth =
-                has_any_env(spec.env_keys) || has_nonempty_config_dir(home.as_deref(), spec.config_dirs);
+            let has_auth = has_any_env(spec.env_keys)
+                || has_nonempty_config_dir(home.as_deref(), spec.config_dirs);
             let (status, ready) = classify_readiness(installed, has_auth);
             AgentReadiness {
                 id: spec.id.to_string(),

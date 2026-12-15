@@ -258,7 +258,12 @@ pub fn probe_gpu_telemetry() -> GpuTelemetry {
                         .output()
                         .ok()
                         .filter(|o| o.status.success())
-                        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok())
+                        .and_then(|o| {
+                            String::from_utf8_lossy(&o.stdout)
+                                .trim()
+                                .parse::<u64>()
+                                .ok()
+                        })
                         .map(|bytes| bytes / (1024 * 1024))
                         .unwrap_or(0);
                     return GpuTelemetry {

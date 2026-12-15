@@ -9,6 +9,7 @@ mod desk;
 mod discovery;
 mod doctor;
 mod files;
+mod fleet;
 mod gpu;
 mod handoff;
 mod history;
@@ -319,8 +320,7 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         )
         .route(
             "/api/checkpoints",
-            get(checkpoints::list_checkpoints_handler)
-                .post(checkpoints::create_checkpoint_handler),
+            get(checkpoints::list_checkpoints_handler).post(checkpoints::create_checkpoint_handler),
         )
         .route(
             "/api/checkpoints/:id/restore",
@@ -329,6 +329,14 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route(
             "/api/checkpoints/:id",
             axum::routing::delete(checkpoints::delete_checkpoint_handler),
+        )
+        .route("/api/fleet/probe", get(fleet::probe_handler))
+        .route("/api/fleet/exec", post(fleet::exec_handler))
+        .route("/api/fleet/exec/:id", get(fleet::exec_status_handler))
+        .route("/api/fleet/exec/:id/abort", post(fleet::exec_abort_handler))
+        .route(
+            "/api/fleet/runs",
+            get(fleet::list_runs_handler).post(fleet::save_run_handler),
         )
         .route(
             "/api/toolpacks",
@@ -678,6 +686,8 @@ mod tests {
             "/api/assemble/runs",
             "/api/bakeoff/runs",
             "/api/checkpoints",
+            "/api/fleet/probe",
+            "/api/fleet/runs",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app
