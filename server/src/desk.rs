@@ -545,10 +545,7 @@ pub async fn relay_status_handler(headers: HeaderMap, Query(query): Query<TokenQ
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let ws_url = RELAY_WS_URL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let ws_url = relay_ws_url();
     Json(json!({
         "ok": true,
         "status": status,

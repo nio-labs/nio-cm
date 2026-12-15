@@ -713,6 +713,11 @@ pub async fn save_run_handler(
     let mut clean_run = req.run;
     for t in &mut clean_run.targets {
         t.output_tail = vault::mask_secrets(&t.output_tail);
+        if t.status == "passed" {
+            record_desk_outcome(&t.desk_id, true);
+        } else if t.status == "failed" || t.status == "timed_out" {
+            record_desk_outcome(&t.desk_id, false);
+        }
     }
     if let Some(pos) = runs.iter().position(|r| r.id == clean_run.id) {
         runs[pos] = clean_run.clone();
@@ -898,7 +903,7 @@ pub fn plan_shards(
             (f.clone(), dur)
         })
         .collect();
-    weighted.sort_by(|a, b| b.1.cmp(&a.1));
+    weighted.sort_by_key(|a| std::cmp::Reverse(a.1));
 
     let mut bins: Vec<(u64, Vec<String>)> = vec![(0, Vec::new()); total];
     for (file, dur) in weighted {
@@ -1442,7 +1447,6 @@ pub fn record_desk_outcome(desk_id: &str, ok: bool) {
 pub struct MetricSampleInput {
     pub desk_id: String,
     pub output_tail: String,
-    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1889,13 +1893,11 @@ mod tests {
                 desk_id: "win".to_string(),
                 output_tail: "requests/sec: 120.5\np(95)=42.0ms\np(99)=85.0ms\ntok/s: 45.2"
                     .to_string(),
-                duration_ms: Some(1000),
             },
             MetricSampleInput {
                 desk_id: "mac".to_string(),
                 output_tail: "requests/sec: 80.0\np(95)=58.0ms\np(99)=110.0ms\ntok/s: 64.8"
                     .to_string(),
-                duration_ms: Some(1000),
             },
         ];
         let agg = aggregate_metrics(&samples);
