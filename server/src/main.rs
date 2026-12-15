@@ -338,6 +338,20 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
             "/api/fleet/runs",
             get(fleet::list_runs_handler).post(fleet::save_run_handler),
         )
+        .route("/api/fleet/shards/plan", post(fleet::plan_shards_handler))
+        .route("/api/fleet/report/parse", post(fleet::parse_report_handler))
+        .route(
+            "/api/fleet/artifacts/collect",
+            post(fleet::collect_artifacts_handler),
+        )
+        .route(
+            "/api/fleet/artifacts/list",
+            get(fleet::list_artifacts_handler),
+        )
+        .route(
+            "/api/fleet/artifacts/download",
+            get(fleet::download_artifact_handler),
+        )
         .route(
             "/api/toolpacks",
             get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
@@ -688,6 +702,7 @@ mod tests {
             "/api/checkpoints",
             "/api/fleet/probe",
             "/api/fleet/runs",
+            "/api/fleet/artifacts/list",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

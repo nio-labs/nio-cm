@@ -7,6 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -725,6 +726,684 @@ pub async fn save_run_handler(
     Json(json!({ "ok": true, "run": clean_run })).into_response()
 }
 
+// ---------------------------------------------------------------------------
+// v0.7.8: Smart Sharding, Structured Report Parsing, History & SHA-256 Artifacts
+// ---------------------------------------------------------------------------
+
+const MAX_ARTIFACT_BYTES_PER_DESK: u64 = 50 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TestHistoryEntry {
+    pub passes: u32,
+    pub fails: u32,
+    pub last_duration_ms: u64,
+    #[serde(default)]
+    pub failed_oses: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShardPlanRequest {
+    pub command: String,
+    pub desk_ids: Vec<String>,
+    pub files: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShardAssignment {
+    pub desk_id: String,
+    pub shard_index: usize,
+    pub total_shards: usize,
+    pub command: String,
+    pub estimated_ms: u64,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ParseReportRequest {
+    pub format: String, // "playwright" | "junit"
+    pub raw: String,
+    pub os: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ParsedTestFailure {
+    pub name: String,
+    pub message: String,
+    pub duration_ms: u64,
+    pub tag: String, // "flaky" | "os_specific" | "new_regression"
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ParsedReportSummary {
+    pub passed: u32,
+    pub failed: u32,
+    pub flaky: u32,
+    pub skipped: u32,
+    pub total: u32,
+    pub failures: Vec<ParsedTestFailure>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CollectArtifactsRequest {
+    pub run_id: String,
+    pub desk_id: String,
+    pub cwd: String,
+    pub paths: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ArtifactEntry {
+    pub run_id: String,
+    pub desk_id: String,
+    pub rel_path: String,
+    pub kind: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArtifactListQuery {
+    pub token: Option<String>,
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArtifactDownloadQuery {
+    pub token: Option<String>,
+    pub run_id: String,
+    pub desk_id: String,
+    pub path: String,
+}
+
+fn history_path() -> PathBuf {
+    home_dir()
+        .join(".nio")
+        .join("niodb")
+        .join("fleet_test_history.json")
+}
+
+fn fleet_storage_root() -> PathBuf {
+    home_dir().join(".nio").join("storage").join("fleet")
+}
+
+fn load_test_history() -> BTreeMap<String, TestHistoryEntry> {
+    let Ok(raw) = fs::read_to_string(history_path()) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_test_history(hist: &BTreeMap<String, TestHistoryEntry>) {
+    let path = history_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(hist) {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+fn sanitize_segment(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+pub fn plan_shards(
+    command: &str,
+    desk_ids: &[String],
+    files: &[String],
+    hist: &BTreeMap<String, TestHistoryEntry>,
+) -> Vec<ShardAssignment> {
+    let total = desk_ids.len().max(1);
+    if files.is_empty() {
+        return desk_ids
+            .iter()
+            .enumerate()
+            .map(|(i, desk_id)| {
+                let idx = i + 1;
+                let cmd = if command.contains("{{shard}}") || command.contains("{{total}}") {
+                    command
+                        .replace("{{shard}}", &idx.to_string())
+                        .replace("{{total}}", &total.to_string())
+                } else {
+                    format!("{command} --shard={idx}/{total}")
+                };
+                ShardAssignment {
+                    desk_id: desk_id.clone(),
+                    shard_index: idx,
+                    total_shards: total,
+                    command: cmd,
+                    estimated_ms: 0,
+                    files: Vec::new(),
+                }
+            })
+            .collect();
+    }
+
+    // Longest-processing-time (LPT) greedy bin packing using historical durations
+    let mut weighted: Vec<(String, u64)> = files
+        .iter()
+        .map(|f| {
+            let dur = hist
+                .get(f)
+                .map(|h| h.last_duration_ms.max(100))
+                .unwrap_or(1000);
+            (f.clone(), dur)
+        })
+        .collect();
+    weighted.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let mut bins: Vec<(u64, Vec<String>)> = vec![(0, Vec::new()); total];
+    for (file, dur) in weighted {
+        if let Some((best_idx, _)) = bins.iter().enumerate().min_by_key(|(_, b)| b.0) {
+            bins[best_idx].0 += dur;
+            bins[best_idx].1.push(file);
+        }
+    }
+
+    desk_ids
+        .iter()
+        .enumerate()
+        .map(|(i, desk_id)| {
+            let (est, assigned) = bins.get(i).cloned().unwrap_or((0, Vec::new()));
+            let joined = assigned.join(" ");
+            let cmd = if assigned.is_empty() {
+                command.to_string()
+            } else if command.contains("{{files}}") {
+                command.replace("{{files}}", &joined)
+            } else {
+                format!("{command} {joined}")
+            };
+            ShardAssignment {
+                desk_id: desk_id.clone(),
+                shard_index: i + 1,
+                total_shards: total,
+                command: cmd,
+                estimated_ms: est,
+                files: assigned,
+            }
+        })
+        .collect()
+}
+
+fn classify_failure(entry: &TestHistoryEntry, os: &str) -> String {
+    if entry.passes > 0 && entry.fails > 0 {
+        "flaky".to_string()
+    } else if !os.is_empty() && entry.failed_oses.iter().any(|o| o != os) {
+        "new_regression".to_string()
+    } else if !os.is_empty() && entry.failed_oses.len() == 1 && entry.failed_oses[0] == os {
+        "os_specific".to_string()
+    } else {
+        "new_regression".to_string()
+    }
+}
+
+fn collect_pw_suites(
+    suites: &[serde_json::Value],
+    prefix: &str,
+    os: &str,
+    hist: &mut BTreeMap<String, TestHistoryEntry>,
+    summary: &mut ParsedReportSummary,
+) {
+    for s in suites {
+        let title = s.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let next_prefix = if prefix.is_empty() {
+            title.to_string()
+        } else if title.is_empty() {
+            prefix.to_string()
+        } else {
+            format!("{prefix} > {title}")
+        };
+        if let Some(specs) = s.get("specs").and_then(|v| v.as_array()) {
+            for sp in specs {
+                let sp_title = sp.get("title").and_then(|v| v.as_str()).unwrap_or("spec");
+                let full_name = if next_prefix.is_empty() {
+                    sp_title.to_string()
+                } else {
+                    format!("{next_prefix} > {sp_title}")
+                };
+                if let Some(tests) = sp.get("tests").and_then(|v| v.as_array()) {
+                    for t in tests {
+                        summary.total += 1;
+                        let status = t.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                        let results = t.get("results").and_then(|v| v.as_array());
+                        let dur = results
+                            .and_then(|r| r.last())
+                            .and_then(|r| r.get("duration"))
+                            .and_then(|d| d.as_u64())
+                            .unwrap_or(0);
+                        let err_msg = results
+                            .and_then(|r| r.last())
+                            .and_then(|r| r.get("error"))
+                            .and_then(|e| e.get("message"))
+                            .and_then(|m| m.as_str())
+                            .unwrap_or("")
+                            .to_string();
+
+                        let entry = hist.entry(full_name.clone()).or_default();
+                        entry.last_duration_ms = dur;
+
+                        match status {
+                            "expected" | "passed" => {
+                                summary.passed += 1;
+                                entry.passes += 1;
+                            }
+                            "flaky" => {
+                                summary.flaky += 1;
+                                entry.passes += 1;
+                                entry.fails += 1;
+                            }
+                            "skipped" => {
+                                summary.skipped += 1;
+                            }
+                            _ => {
+                                summary.failed += 1;
+                                entry.fails += 1;
+                                if !os.is_empty() && !entry.failed_oses.iter().any(|o| o == os) {
+                                    entry.failed_oses.push(os.to_string());
+                                }
+                                let tag = classify_failure(entry, os);
+                                summary.failures.push(ParsedTestFailure {
+                                    name: full_name.clone(),
+                                    message: err_msg,
+                                    duration_ms: dur,
+                                    tag,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(children) = s.get("suites").and_then(|v| v.as_array()) {
+            collect_pw_suites(children, &next_prefix, os, hist, summary);
+        }
+    }
+}
+
+pub fn parse_playwright_json(
+    raw: &str,
+    os: &str,
+    hist: &mut BTreeMap<String, TestHistoryEntry>,
+) -> Result<ParsedReportSummary, String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("Invalid Playwright JSON: {e}"))?;
+    let mut summary = ParsedReportSummary {
+        passed: 0,
+        failed: 0,
+        flaky: 0,
+        skipped: 0,
+        total: 0,
+        failures: Vec::new(),
+    };
+    if let Some(suites) = val.get("suites").and_then(|v| v.as_array()) {
+        collect_pw_suites(suites, "", os, hist, &mut summary);
+    }
+    Ok(summary)
+}
+
+fn extract_attr(tag: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let rest = &tag[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+pub fn parse_junit_xml(
+    raw: &str,
+    os: &str,
+    hist: &mut BTreeMap<String, TestHistoryEntry>,
+) -> ParsedReportSummary {
+    let mut summary = ParsedReportSummary {
+        passed: 0,
+        failed: 0,
+        flaky: 0,
+        skipped: 0,
+        total: 0,
+        failures: Vec::new(),
+    };
+    let mut cursor = raw;
+    while let Some(idx) = cursor.find("<testcase") {
+        let rest = &cursor[idx..];
+        let Some(tag_end) = rest.find('>') else {
+            break;
+        };
+        let open_tag = &rest[..=tag_end];
+        let name = extract_attr(open_tag, "name").unwrap_or_else(|| "testcase".to_string());
+        let dur_ms = extract_attr(open_tag, "time")
+            .and_then(|t| t.parse::<f64>().ok())
+            .map(|s| (s * 1000.0) as u64)
+            .unwrap_or(0);
+
+        let body = if open_tag.ends_with("/>") {
+            ""
+        } else if let Some(close_idx) = rest.find("</testcase>") {
+            &rest[tag_end + 1..close_idx]
+        } else {
+            ""
+        };
+
+        summary.total += 1;
+        let entry = hist.entry(name.clone()).or_default();
+        entry.last_duration_ms = dur_ms;
+
+        if body.contains("<failure") || body.contains("<error") {
+            summary.failed += 1;
+            entry.fails += 1;
+            if !os.is_empty() && !entry.failed_oses.iter().any(|o| o == os) {
+                entry.failed_oses.push(os.to_string());
+            }
+            let msg = extract_attr(body, "message").unwrap_or_else(|| "Test failed".to_string());
+            let tag = classify_failure(entry, os);
+            summary.failures.push(ParsedTestFailure {
+                name,
+                message: msg,
+                duration_ms: dur_ms,
+                tag,
+            });
+        } else if body.contains("<skipped") {
+            summary.skipped += 1;
+        } else {
+            summary.passed += 1;
+            entry.passes += 1;
+        }
+
+        cursor = &rest[tag_end + 1..];
+    }
+    summary
+}
+
+fn classify_artifact_kind(path: &StdPath) -> String {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" => "screenshot".to_string(),
+        "zip" => "trace".to_string(),
+        "json" | "xml" => "report".to_string(),
+        "exe" | "msi" | "dmg" | "appimage" | "deb" => "binary".to_string(),
+        _ => "file".to_string(),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn gather_files_under(base_canon: &StdPath, dir: &StdPath, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 4 || out.len() >= 100 {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            gather_files_under(base_canon, &p, depth + 1, out);
+        } else if p.is_file() {
+            if let Ok(cp) = fs::canonicalize(&p) {
+                if cp.starts_with(base_canon) {
+                    out.push(cp);
+                }
+            }
+        }
+    }
+}
+
+pub fn collect_artifacts_sync(
+    run_id: &str,
+    desk_id: &str,
+    cwd: &str,
+    requested_paths: &[String],
+) -> Result<Vec<ArtifactEntry>, String> {
+    let base = StdPath::new(cwd.trim());
+    let base_canon =
+        fs::canonicalize(base).map_err(|_| "Working directory not found".to_string())?;
+    let safe_run = sanitize_segment(run_id);
+    let safe_desk = sanitize_segment(desk_id);
+    let dest_root = fleet_storage_root().join(&safe_run).join(&safe_desk);
+    fs::create_dir_all(&dest_root).map_err(|e| format!("Storage dir error: {e}"))?;
+
+    let defaults = [
+        "playwright-report/results.json".to_string(),
+        "test-results".to_string(),
+    ];
+    let candidates = if requested_paths.is_empty() {
+        &defaults[..]
+    } else {
+        requested_paths
+    };
+
+    let mut files_to_pull = Vec::new();
+    for rel in candidates {
+        let rel_path = StdPath::new(rel.trim());
+        if rel_path.is_absolute()
+            || rel_path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(format!("Path traversal blocked: {rel}"));
+        }
+        let joined = base_canon.join(rel_path);
+        if joined.is_file() {
+            let canon = fs::canonicalize(&joined).map_err(|e| e.to_string())?;
+            if !canon.starts_with(&base_canon) {
+                return Err(format!("Path escapes workspace: {rel}"));
+            }
+            files_to_pull.push(canon);
+        } else if joined.is_dir() {
+            gather_files_under(&base_canon, &joined, 0, &mut files_to_pull);
+        }
+    }
+
+    let mut total_bytes: u64 = 0;
+    let mut collected = Vec::new();
+    for src in files_to_pull {
+        let Ok(rel) = src.strip_prefix(&base_canon) else {
+            continue;
+        };
+        let bytes = fs::read(&src).map_err(|e| format!("Read artifact error: {e}"))?;
+        let size = bytes.len() as u64;
+        if total_bytes + size > MAX_ARTIFACT_BYTES_PER_DESK {
+            break;
+        }
+        total_bytes += size;
+        let digest = sha256_hex(&bytes);
+        let dest_path = dest_root.join(rel);
+        if let Some(parent) = dest_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        fs::write(&dest_path, &bytes).map_err(|e| format!("Write artifact error: {e}"))?;
+        collected.push(ArtifactEntry {
+            run_id: safe_run.clone(),
+            desk_id: safe_desk.clone(),
+            rel_path: rel.to_string_lossy().replace('\\', "/"),
+            kind: classify_artifact_kind(rel),
+            size_bytes: size,
+            sha256: digest,
+        });
+    }
+
+    Ok(collected)
+}
+
+pub async fn plan_shards_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<ShardPlanRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let hist = load_test_history();
+    let files = req.files.unwrap_or_default();
+    let shards = plan_shards(&req.command, &req.desk_ids, &files, &hist);
+    Json(json!({ "ok": true, "shards": shards })).into_response()
+}
+
+pub async fn parse_report_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<ParseReportRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let mut hist = load_test_history();
+    let os = req.os.as_deref().unwrap_or("").trim();
+    let summary = match req.format.trim().to_lowercase().as_str() {
+        "playwright" => match parse_playwright_json(&req.raw, os, &mut hist) {
+            Ok(s) => s,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "ok": false, "error": e })),
+                )
+                    .into_response()
+            }
+        },
+        _ => parse_junit_xml(&req.raw, os, &mut hist),
+    };
+    save_test_history(&hist);
+    Json(json!({ "ok": true, "summary": summary })).into_response()
+}
+
+pub async fn collect_artifacts_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<CollectArtifactsRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let paths = req.paths.unwrap_or_default();
+    match tokio::task::spawn_blocking(move || {
+        collect_artifacts_sync(&req.run_id, &req.desk_id, &req.cwd, &paths)
+    })
+    .await
+    {
+        Ok(Ok(files)) => Json(json!({ "ok": true, "files": files })).into_response(),
+        Ok(Err(e)) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": "Artifact task failed" })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn list_artifacts_handler(
+    headers: HeaderMap,
+    Query(query): Query<ArtifactListQuery>,
+) -> Response {
+    let tq = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&tq)) {
+        return desk::unauthorized_response();
+    }
+    let root = fleet_storage_root();
+    let run_filter = query.run_id.as_deref().map(sanitize_segment);
+    let mut items = Vec::new();
+    if let Some(run_id) = run_filter {
+        let run_dir = root.join(&run_id);
+        if let Ok(desks) = fs::read_dir(&run_dir) {
+            for d in desks.flatten() {
+                if !d.path().is_dir() {
+                    continue;
+                }
+                let desk_id = d.file_name().to_string_lossy().to_string();
+                if let Ok(canon_d) = fs::canonicalize(d.path()) {
+                    let mut files = Vec::new();
+                    gather_files_under(&canon_d, &canon_d, 0, &mut files);
+                    for f in files {
+                        if let Ok(rel) = f.strip_prefix(&canon_d) {
+                            let bytes = fs::read(&f).unwrap_or_default();
+                            items.push(ArtifactEntry {
+                                run_id: run_id.clone(),
+                                desk_id: desk_id.clone(),
+                                rel_path: rel.to_string_lossy().replace('\\', "/"),
+                                kind: classify_artifact_kind(rel),
+                                size_bytes: bytes.len() as u64,
+                                sha256: sha256_hex(&bytes),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Json(json!({ "ok": true, "files": items })).into_response()
+}
+
+pub async fn download_artifact_handler(
+    headers: HeaderMap,
+    Query(query): Query<ArtifactDownloadQuery>,
+) -> Response {
+    let tq = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&tq)) {
+        return desk::unauthorized_response();
+    }
+    let rel = StdPath::new(query.path.trim());
+    if rel.is_absolute()
+        || rel
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Invalid artifact path" })),
+        )
+            .into_response();
+    }
+    let base = fleet_storage_root()
+        .join(sanitize_segment(&query.run_id))
+        .join(sanitize_segment(&query.desk_id));
+    let Ok(base_canon) = fs::canonicalize(&base) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(target_canon) = fs::canonicalize(base_canon.join(rel)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !target_canon.starts_with(&base_canon) || !target_canon.is_file() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(bytes) = fs::read(&target_canon) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let mime = mime_guess::from_path(&target_canon)
+        .first_or_octet_stream()
+        .to_string();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(axum::http::header::CONTENT_TYPE, mime)
+        .body(axum::body::Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,6 +1483,115 @@ mod tests {
             marker.exists(),
             "teardown_cmd must run even when run_cmd fails"
         );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn plan_shards_balances_slow_tests_across_desks() {
+        let mut hist = BTreeMap::new();
+        hist.insert(
+            "slow.spec.ts".to_string(),
+            TestHistoryEntry {
+                passes: 1,
+                fails: 0,
+                last_duration_ms: 9000,
+                failed_oses: vec![],
+            },
+        );
+        hist.insert(
+            "med1.spec.ts".to_string(),
+            TestHistoryEntry {
+                passes: 1,
+                fails: 0,
+                last_duration_ms: 4000,
+                failed_oses: vec![],
+            },
+        );
+        hist.insert(
+            "med2.spec.ts".to_string(),
+            TestHistoryEntry {
+                passes: 1,
+                fails: 0,
+                last_duration_ms: 4000,
+                failed_oses: vec![],
+            },
+        );
+        let shards = plan_shards(
+            "npx playwright test",
+            &["local".to_string(), "mac".to_string()],
+            &[
+                "slow.spec.ts".to_string(),
+                "med1.spec.ts".to_string(),
+                "med2.spec.ts".to_string(),
+            ],
+            &hist,
+        );
+        assert_eq!(shards.len(), 2);
+        assert_eq!(shards[0].estimated_ms, 9000);
+        assert_eq!(shards[1].estimated_ms, 8000);
+    }
+
+    #[test]
+    fn parse_playwright_json_extracts_exact_counts_and_failures() {
+        let raw = r#"{
+          "suites": [{
+            "title": "auth.spec.ts",
+            "specs": [
+              { "title": "logs in", "tests": [{ "status": "expected", "results": [{ "duration": 120 }] }] },
+              { "title": "flaky flow", "tests": [{ "status": "flaky", "results": [{ "duration": 300 }] }] },
+              { "title": "broken on mac", "tests": [{ "status": "unexpected", "results": [{ "duration": 500, "error": { "message": "Timeout waiting" } }] }] }
+            ]
+          }]
+        }"#;
+        let mut hist = BTreeMap::new();
+        let summary = parse_playwright_json(raw, "macos", &mut hist);
+        let s = summary.unwrap();
+        assert_eq!(s.passed, 1);
+        assert_eq!(s.flaky, 1);
+        assert_eq!(s.failed, 1);
+        assert_eq!(s.failures[0].tag, "os_specific");
+        assert!(s.failures[0].message.contains("Timeout"));
+    }
+
+    #[test]
+    fn parse_junit_xml_extracts_counts_and_failures() {
+        let raw = r#"<testsuite>
+            <testcase name="ok_test" time="0.25"/>
+            <testcase name="bad_test" time="1.5"><failure message="Assertion failed"/></testcase>
+        </testsuite>"#;
+        let mut hist = BTreeMap::new();
+        let s = parse_junit_xml(raw, "linux", &mut hist);
+        assert_eq!(s.passed, 1);
+        assert_eq!(s.failed, 1);
+        assert_eq!(s.failures[0].name, "bad_test");
+    }
+
+    #[test]
+    fn collect_artifacts_computes_sha256_and_blocks_traversal() {
+        let tmp = std::env::temp_dir().join(format!("niocm_art_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("test-results")).unwrap();
+        fs::write(tmp.join("test-results/shot.png"), b"fake-png-bytes").unwrap();
+
+        let err = collect_artifacts_sync(
+            "run1",
+            "local",
+            tmp.to_string_lossy().as_ref(),
+            &["../secret.txt".to_string()],
+        );
+        assert!(err.is_err());
+
+        let files = collect_artifacts_sync(
+            "run1",
+            "local",
+            tmp.to_string_lossy().as_ref(),
+            &["test-results".to_string()],
+        )
+        .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].kind, "screenshot");
+        assert_eq!(files[0].sha256.len(), 64);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

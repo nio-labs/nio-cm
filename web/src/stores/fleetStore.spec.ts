@@ -90,4 +90,97 @@ describe('useFleetStore', () => {
     expect(run?.targets.every((t) => t.status === 'passed')).toBe(true)
     expect(fleet.runs[0]?.id).toBe(run?.id)
   })
+
+  it('plans shard commands, retries only failed shards, and collects SHA-256 artifacts', async () => {
+    const deskStore = useDeskStore()
+    const linux = deskStore.addDesk({
+      name: 'Linux Box',
+      url: 'ws://100.64.0.3:1422/ws',
+      token: 'tok-lin',
+    })
+
+    let execCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/api/fleet/shards/plan')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              shards: [
+                { desk_id: 'local', command: 'npx playwright test --shard=1/2' },
+                { desk_id: linux.id, command: 'npx playwright test --shard=2/2' },
+              ],
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/fleet/exec') && !url.includes('/api/fleet/exec/') && init?.method === 'POST') {
+          execCount++
+          const body = JSON.parse(String(init.body || '{}'))
+          return new Response(
+            JSON.stringify({ ok: true, job: { job_id: body.job_id, status: 'running' } }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/fleet/exec/')) {
+          const isFailedFirstPass = url.includes('100.64.0.3') && execCount <= 2
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              job: {
+                job_id: 'x',
+                status: isFailedFirstPass ? 'failed' : 'passed',
+                exit_code: isFailedFirstPass ? 1 : 0,
+                duration_ms: 150,
+                effective_cwd: '.',
+                output_tail: isFailedFirstPass ? 'Assertion failed' : 'ok',
+              },
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/fleet/artifacts/collect')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              files: [
+                {
+                  run_id: 'r1',
+                  desk_id: 'local',
+                  rel_path: 'test-results/shot.png',
+                  kind: 'screenshot',
+                  size_bytes: 128,
+                  sha256: 'a'.repeat(64),
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      })
+    )
+
+    const fleet = useFleetStore()
+    const run = await fleet.launchFleetRun({
+      preset: 'playwright',
+      mode: 'shard',
+      deskIds: ['local', linux.id],
+      cwd: '.',
+      command: 'npx playwright test',
+    })
+
+    expect(run?.targets[0]?.command).toBe('npx playwright test --shard=1/2')
+    expect(run?.targets[1]?.status).toBe('failed')
+
+    await fleet.retryFailedTargets(run!)
+    expect(execCount).toBe(3)
+    expect(run?.targets.every((t) => t.status === 'passed')).toBe(true)
+
+    const arts = await fleet.collectArtifacts(run!)
+    expect(arts.length).toBeGreaterThanOrEqual(1)
+    expect(arts[0]?.sha256).toHaveLength(64)
+  })
 })

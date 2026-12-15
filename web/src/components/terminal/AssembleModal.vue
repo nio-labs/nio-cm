@@ -27,6 +27,11 @@ interface StageForm {
   useGpuHub: boolean
 }
 
+const props = defineProps<{
+  initialGoal?: string
+  initialCwd?: string
+}>()
+
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
@@ -40,8 +45,8 @@ const focusedPane = computed(
   () => gridStore.activePanes.find((p) => p.id === gridStore.focusedPaneId) || gridStore.activePanes[0]
 )
 
-const goal = ref('')
-const cwd = ref(focusedPane.value?.cwd || '~')
+const goal = ref(props.initialGoal || '')
+const cwd = ref(props.initialCwd || focusedPane.value?.cwd || '~')
 
 const stages = ref<StageForm[]>([
   {

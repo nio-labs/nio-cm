@@ -58,8 +58,20 @@ export interface FleetRunRecord {
   targets: FleetTargetRecord[]
 }
 
+export type FleetMode = 'matrix' | 'shard'
+
+export interface FleetArtifactEntry {
+  run_id: string
+  desk_id: string
+  rel_path: string
+  kind: string
+  size_bytes: number
+  sha256: string
+}
+
 export interface LaunchFleetOptions {
   preset: FleetPresetId
+  mode?: FleetMode
   deskIds: string[]
   cwd: string
   command: string
@@ -76,9 +88,11 @@ export const useFleetStore = defineStore('fleet', () => {
   const deskStore = useDeskStore()
   const runs = ref<FleetRunRecord[]>([])
   const probes = ref<Record<string, FleetProbeResult>>({})
+  const artifactsByRun = ref<Record<string, FleetArtifactEntry[]>>({})
   const loadingRuns = ref(false)
   const probing = ref(false)
   const running = ref(false)
+  const collectingArtifacts = ref(false)
   const error = ref('')
 
   async function loadRuns() {
@@ -170,11 +184,34 @@ export const useFleetStore = defineStore('fleet', () => {
     error.value = ''
     const runId = `fleet-${Date.now()}`
     const cwd = opts.cwd.trim() || '.'
+    const mode: FleetMode = opts.mode || 'matrix'
+
+    let perDeskCmd: Record<string, string> = {}
+    if (mode === 'shard') {
+      try {
+        const planRes = await fetch(deskStore.deskHttpUrl('local', '/api/fleet/shards/plan'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: cmd, desk_ids: opts.deskIds }),
+        })
+        const planData = await planRes.json()
+        if (planData?.ok && Array.isArray(planData.shards)) {
+          for (const s of planData.shards) {
+            perDeskCmd[s.desk_id] = s.command
+          }
+        }
+      } catch {
+        const total = opts.deskIds.length
+        opts.deskIds.forEach((id, i) => {
+          perDeskCmd[id] = `${cmd} --shard=${i + 1}/${total}`
+        })
+      }
+    }
 
     const run: FleetRunRecord = {
       id: runId,
       preset: opts.preset,
-      mode: 'matrix',
+      mode,
       cwd,
       command: cmd,
       setup_cmd: opts.setupCmd?.trim() || '',
@@ -188,7 +225,7 @@ export const useFleetStore = defineStore('fleet', () => {
         desk_id: deskId,
         desk_name: deskStore.desks.find((d) => d.id === deskId)?.name || deskId,
         job_id: `${runId}-${deskId}`,
-        command: cmd,
+        command: perDeskCmd[deskId] || cmd,
         effective_cwd: cwd,
         status: opts.syncPatch && deskId !== 'local' ? 'syncing' : 'running',
         exit_code: null,
@@ -205,70 +242,7 @@ export const useFleetStore = defineStore('fleet', () => {
         await syncPatchToDesks(opts.deskIds, cwd)
       }
 
-      // Dispatch /api/fleet/exec across all selected Desks in parallel
-      await Promise.all(
-        run.targets.map(async (target) => {
-          target.status = 'running'
-          try {
-            const res = await fetch(deskStore.deskHttpUrl(target.desk_id, '/api/fleet/exec'), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                job_id: target.job_id,
-                cwd,
-                command: cmd,
-                setup_cmd: run.setup_cmd || undefined,
-                teardown_cmd: run.teardown_cmd || undefined,
-                use_worktree: run.use_worktree,
-                warm_runner: run.warm_runner,
-                timeout_secs: run.timeout_secs,
-                vault_project: opts.vaultProject?.trim() || undefined,
-              }),
-            })
-            const data = await res.json()
-            if (!res.ok || !data?.ok) {
-              target.status = 'failed'
-              target.output_tail = data?.error || `HTTP ${res.status}`
-            }
-          } catch (e: any) {
-            target.status = 'failed'
-            target.output_tail = e?.message || 'Failed to dispatch to Desk'
-          }
-        })
-      )
-
-      // Poll active targets until all finish
-      const isTerminal = (s: string) =>
-        ['passed', 'failed', 'timed_out', 'aborted'].includes(s)
-
-      while (run.targets.some((t) => !isTerminal(t.status))) {
-        await new Promise((r) => setTimeout(r, 800))
-        await Promise.all(
-          run.targets
-            .filter((t) => !isTerminal(t.status))
-            .map(async (target) => {
-              try {
-                const res = await fetch(
-                  deskStore.deskHttpUrl(
-                    target.desk_id,
-                    `/api/fleet/exec/${encodeURIComponent(target.job_id)}`
-                  )
-                )
-                const data = await res.json()
-                if (data?.ok && data.job) {
-                  target.status = data.job.status
-                  target.exit_code = data.job.exit_code ?? null
-                  target.duration_ms = data.job.duration_ms ?? 0
-                  target.effective_cwd = data.job.effective_cwd || target.effective_cwd
-                  target.output_tail = data.job.output_tail || target.output_tail
-                }
-              } catch {
-                // Transient poll failure; keep waiting until aborted or Desk recovers
-              }
-            })
-        )
-      }
-
+      await dispatchAndPollTargets(run, run.targets, opts.vaultProject)
       await persistRun(run)
       return run
     } catch (e: any) {
@@ -277,6 +251,124 @@ export const useFleetStore = defineStore('fleet', () => {
       return run
     } finally {
       running.value = false
+    }
+  }
+
+  async function dispatchAndPollTargets(
+    run: FleetRunRecord,
+    targets: FleetTargetRecord[],
+    vaultProject?: string
+  ) {
+    await Promise.all(
+      targets.map(async (target) => {
+        target.status = 'running'
+        target.exit_code = null
+        try {
+          const res = await fetch(deskStore.deskHttpUrl(target.desk_id, '/api/fleet/exec'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              job_id: target.job_id,
+              cwd: run.cwd,
+              command: target.command,
+              setup_cmd: run.setup_cmd || undefined,
+              teardown_cmd: run.teardown_cmd || undefined,
+              use_worktree: run.use_worktree,
+              warm_runner: run.warm_runner,
+              timeout_secs: run.timeout_secs,
+              vault_project: vaultProject?.trim() || undefined,
+            }),
+          })
+          const data = await res.json()
+          if (!res.ok || !data?.ok) {
+            target.status = 'failed'
+            target.output_tail = data?.error || `HTTP ${res.status}`
+          }
+        } catch (e: any) {
+          target.status = 'failed'
+          target.output_tail = e?.message || 'Failed to dispatch to Desk'
+        }
+      })
+    )
+
+    const isTerminal = (s: string) =>
+      ['passed', 'failed', 'timed_out', 'aborted'].includes(s)
+
+    while (targets.some((t) => !isTerminal(t.status))) {
+      await new Promise((r) => setTimeout(r, 800))
+      await Promise.all(
+        targets
+          .filter((t) => !isTerminal(t.status))
+          .map(async (target) => {
+            try {
+              const res = await fetch(
+                deskStore.deskHttpUrl(
+                  target.desk_id,
+                  `/api/fleet/exec/${encodeURIComponent(target.job_id)}`
+                )
+              )
+              const data = await res.json()
+              if (data?.ok && data.job) {
+                target.status = data.job.status
+                target.exit_code = data.job.exit_code ?? null
+                target.duration_ms = data.job.duration_ms ?? 0
+                target.effective_cwd = data.job.effective_cwd || target.effective_cwd
+                target.output_tail = data.job.output_tail || target.output_tail
+              }
+            } catch {}
+          })
+      )
+    }
+  }
+
+  async function retryFailedTargets(run: FleetRunRecord) {
+    const failed = run.targets.filter((t) => t.status !== 'passed')
+    if (!failed.length) return
+    running.value = true
+    error.value = ''
+    const retrySuffix = Date.now().toString(36)
+    for (const t of failed) {
+      t.job_id = `${run.id}-${t.desk_id}-r${retrySuffix}`
+    }
+    try {
+      await dispatchAndPollTargets(run, failed)
+      await persistRun(run)
+    } finally {
+      running.value = false
+    }
+  }
+
+  async function collectArtifacts(run: FleetRunRecord, paths: string[] = []) {
+    collectingArtifacts.value = true
+    try {
+      const collected: FleetArtifactEntry[] = []
+      await Promise.all(
+        run.targets.map(async (t) => {
+          try {
+            const res = await fetch(
+              deskStore.deskHttpUrl(t.desk_id, '/api/fleet/artifacts/collect'),
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  run_id: run.id,
+                  desk_id: t.desk_id,
+                  cwd: t.effective_cwd || run.cwd,
+                  paths,
+                }),
+              }
+            )
+            const data = await res.json()
+            if (data?.ok && Array.isArray(data.files)) {
+              collected.push(...data.files)
+            }
+          } catch {}
+        })
+      )
+      artifactsByRun.value[run.id] = collected
+      return collected
+    } finally {
+      collectingArtifacts.value = false
     }
   }
 
@@ -299,13 +391,17 @@ export const useFleetStore = defineStore('fleet', () => {
   return {
     runs,
     probes,
+    artifactsByRun,
     loadingRuns,
     probing,
     running,
+    collectingArtifacts,
     error,
     loadRuns,
     probeDesks,
     launchFleetRun,
+    retryFailedTargets,
+    collectArtifacts,
     abortRun,
   }
 })

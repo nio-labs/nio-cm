@@ -59,6 +59,8 @@ const showProfilesModal = ref(false)
 const showAlertsModal = ref(false)
 const showPipelinesModal = ref(false)
 const showAssembleModal = ref(false)
+const assembleInitialGoal = ref('')
+const assembleInitialCwd = ref('')
 const showBakeoffModal = ref(false)
 const showCheckpointsModal = ref(false)
 const showVoiceModal = ref(false)
@@ -169,14 +171,24 @@ function handleOpenHandoffEvent(e: Event) {
   showHandoffModal.value = true
 }
 
+function handleOpenAssembleEvent(e: Event) {
+  const detail = (e as CustomEvent<{ goal?: string; cwd?: string }>).detail
+  assembleInitialGoal.value = detail?.goal || ''
+  assembleInitialCwd.value = detail?.cwd || ''
+  showFleetModal.value = false
+  showAssembleModal.value = true
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handlePaletteShortcut)
   window.addEventListener('nio:open-handoff', handleOpenHandoffEvent)
+  window.addEventListener('nio:open-assemble', handleOpenAssembleEvent)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handlePaletteShortcut)
   window.removeEventListener('nio:open-handoff', handleOpenHandoffEvent)
+  window.removeEventListener('nio:open-assemble', handleOpenAssembleEvent)
 })
 
 const deskDiscoverable = ref(false)
@@ -1079,7 +1091,12 @@ function saveEdit() {
       @openFile="handleQuickOpenFile"
     />
 
-    <AssembleModal v-if="showAssembleModal" @close="showAssembleModal = false" />
+    <AssembleModal
+      v-if="showAssembleModal"
+      :initialGoal="assembleInitialGoal"
+      :initialCwd="assembleInitialCwd"
+      @close="showAssembleModal = false; assembleInitialGoal = ''; assembleInitialCwd = ''"
+    />
     <BakeoffModal v-if="showBakeoffModal" @close="showBakeoffModal = false" />
     <CheckpointsModal v-if="showCheckpointsModal" @close="showCheckpointsModal = false" />
     <VoicePromptModal v-if="showVoiceModal" @close="showVoiceModal = false" />

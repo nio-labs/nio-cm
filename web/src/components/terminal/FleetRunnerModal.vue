@@ -5,7 +5,7 @@ import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import { useDeskStore } from '../../stores/deskStore'
 import { useGridStore } from '../../stores/gridStore'
-import { FLEET_PRESETS, useFleetStore, type FleetPresetId, type FleetRunRecord } from '../../stores/fleetStore'
+import { FLEET_PRESETS, useFleetStore, type FleetMode, type FleetPresetId, type FleetRunRecord, type FleetTargetRecord } from '../../stores/fleetStore'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -21,6 +21,7 @@ const focusedCwd = computed(() => {
 })
 
 const preset = ref<FleetPresetId>('playwright')
+const mode = ref<FleetMode>('matrix')
 const command = ref('npx playwright test')
 const cwd = ref(focusedCwd.value)
 const setupCmd = ref('')
@@ -66,6 +67,7 @@ async function handleProbe() {
 async function handleRun() {
   await fleetStore.launchFleetRun({
     preset: preset.value,
+    mode: mode.value,
     deskIds: selectedDeskIds.value,
     cwd: cwd.value,
     command: command.value,
@@ -79,7 +81,33 @@ async function handleRun() {
   })
 }
 
+function fixWithAssemble(run: FleetRunRecord, target: FleetTargetRecord) {
+  const snippet = (target.output_tail || '').slice(-1200)
+  const goal = `Fix failure from Fleet ${run.mode} run on Desk "${target.desk_name}" (${target.command}, exit ${target.exit_code}):\n\n${snippet}`
+  window.dispatchEvent(
+    new CustomEvent('nio:open-assemble', {
+      detail: { goal, cwd: target.effective_cwd || run.cwd },
+    })
+  )
+}
+
+function artifactDownloadUrl(runId: string, deskId: string, relPath: string): string {
+  return deskStore.deskHttpUrl(
+    deskId,
+    `/api/fleet/artifacts/download?run_id=${encodeURIComponent(runId)}&desk_id=${encodeURIComponent(deskId)}&path=${encodeURIComponent(relPath)}`
+  )
+}
+
 const activeRun = computed<FleetRunRecord | null>(() => fleetStore.runs[0] || null)
+const hasFailedTargets = computed(() =>
+  Boolean(activeRun.value?.targets.some((t) => ['failed', 'timed_out', 'aborted'].includes(t.status)))
+)
+const activeArtifacts = computed(() =>
+  activeRun.value ? fleetStore.artifactsByRun[activeRun.value.id] || [] : []
+)
+const activeScreenshots = computed(() =>
+  activeArtifacts.value.filter((a) => a.kind === 'screenshot')
+)
 
 function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'passed') return 'default'
@@ -96,23 +124,44 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
     @close="emit('close')"
   >
     <div class="space-y-4 text-xs">
-      <!-- Presets -->
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[11px] font-medium text-muted-foreground mr-1">Preset:</span>
-        <button
-          v-for="p in FLEET_PRESETS"
-          :key="p.id"
-          type="button"
-          @click="preset = p.id"
-          class="rounded-md border px-2.5 py-1 text-[11px] transition-colors"
-          :class="
-            preset === p.id
-              ? 'border-primary bg-primary/15 text-primary font-medium'
-              : 'border-border bg-background text-muted-foreground hover:text-foreground'
-          "
-        >
-          {{ p.label }}
-        </button>
+      <!-- Presets & Mode -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] font-medium text-muted-foreground mr-1">Preset:</span>
+          <button
+            v-for="p in FLEET_PRESETS"
+            :key="p.id"
+            type="button"
+            @click="preset = p.id"
+            class="rounded-md border px-2.5 py-1 text-[11px] transition-colors"
+            :class="
+              preset === p.id
+                ? 'border-primary bg-primary/15 text-primary font-medium'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+            "
+          >
+            {{ p.label }}
+          </button>
+        </div>
+
+        <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+          <button
+            type="button"
+            @click="mode = 'matrix'"
+            class="rounded px-2 py-0.5 transition-colors"
+            :class="mode === 'matrix' ? 'bg-background text-foreground font-medium shadow-sm' : 'text-muted-foreground'"
+          >
+            Matrix
+          </button>
+          <button
+            type="button"
+            @click="mode = 'shard'"
+            class="rounded px-2 py-0.5 transition-colors"
+            :class="mode === 'shard' ? 'bg-background text-foreground font-medium shadow-sm' : 'text-muted-foreground'"
+          >
+            Shard (1/N)
+          </button>
+        </div>
       </div>
 
       <!-- Target Desks + Probe -->
@@ -256,18 +305,38 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
 
       <!-- Live Matrix Board -->
       <div v-if="activeRun" class="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-medium text-foreground">
-            Latest Matrix: <span class="font-mono text-primary">{{ activeRun.command }}</span>
+            Latest {{ activeRun.mode === 'shard' ? 'Sharded' : 'Matrix' }}:
+            <span class="font-mono text-primary">{{ activeRun.command }}</span>
           </div>
-          <Button
-            v-if="fleetStore.running"
-            variant="destructive"
-            size="sm"
-            @click="fleetStore.abortRun(activeRun)"
-          >
-            Abort All
-          </Button>
+          <div class="flex items-center gap-1.5">
+            <Button
+              v-if="hasFailedTargets && !fleetStore.running"
+              variant="outline"
+              size="sm"
+              @click="fleetStore.retryFailedTargets(activeRun)"
+            >
+              Retry Failed
+            </Button>
+            <Button
+              v-if="!fleetStore.running"
+              variant="outline"
+              size="sm"
+              :disabled="fleetStore.collectingArtifacts"
+              @click="fleetStore.collectArtifacts(activeRun)"
+            >
+              {{ fleetStore.collectingArtifacts ? 'Collecting...' : 'Collect Artifacts' }}
+            </Button>
+            <Button
+              v-if="fleetStore.running"
+              variant="destructive"
+              size="sm"
+              @click="fleetStore.abortRun(activeRun)"
+            >
+              Abort All
+            </Button>
+          </div>
         </div>
 
         <div class="space-y-1.5">
@@ -289,18 +358,68 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
                   {{ (t.duration_ms / 1000).toFixed(1) }}s
                 </span>
               </div>
-              <button
-                type="button"
-                class="text-[10px] text-primary hover:underline shrink-0"
-                @click="expandedJobId = expandedJobId === t.job_id ? null : t.job_id"
-              >
-                {{ expandedJobId === t.job_id ? 'Hide Logs' : 'View Logs' }}
-              </button>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  v-if="t.status === 'failed' || t.status === 'timed_out'"
+                  type="button"
+                  class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/25"
+                  @click="fixWithAssemble(activeRun, t)"
+                >
+                  Fix with Assemble
+                </button>
+                <button
+                  type="button"
+                  class="text-[10px] text-primary hover:underline"
+                  @click="expandedJobId = expandedJobId === t.job_id ? null : t.job_id"
+                >
+                  {{ expandedJobId === t.job_id ? 'Hide Logs' : 'View Logs' }}
+                </button>
+              </div>
             </div>
             <pre
               v-if="expandedJobId === t.job_id"
               class="max-h-40 overflow-auto rounded bg-muted/40 p-2 font-mono text-[10px] text-foreground whitespace-pre-wrap"
             >{{ t.output_tail || '(no output yet)' }}</pre>
+          </div>
+        </div>
+
+        <!-- Collected Artifacts & Cross-OS Screenshots -->
+        <div v-if="activeArtifacts.length" class="space-y-1.5 pt-1 border-t border-border/60">
+          <div class="text-[11px] font-medium text-foreground">
+            Verified Artifacts ({{ activeArtifacts.length }})
+          </div>
+          <div class="max-h-24 overflow-y-auto space-y-0.5">
+            <div
+              v-for="a in activeArtifacts"
+              :key="`${a.desk_id}:${a.rel_path}`"
+              class="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground"
+            >
+              <a
+                :href="artifactDownloadUrl(a.run_id, a.desk_id, a.rel_path)"
+                target="_blank"
+                rel="noopener"
+                class="truncate text-primary hover:underline"
+              >
+                [{{ a.desk_id }}] {{ a.rel_path }}
+              </a>
+              <span class="shrink-0">sha256:{{ a.sha256.slice(0, 12) }}…</span>
+            </div>
+          </div>
+          <div v-if="activeScreenshots.length" class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+            <div
+              v-for="s in activeScreenshots"
+              :key="`img-${s.desk_id}-${s.rel_path}`"
+              class="rounded border border-border bg-background p-1 space-y-1"
+            >
+              <div class="text-[10px] font-medium truncate text-muted-foreground">
+                {{ s.desk_id }} · {{ s.rel_path.split('/').pop() }}
+              </div>
+              <img
+                :src="artifactDownloadUrl(s.run_id, s.desk_id, s.rel_path)"
+                :alt="s.rel_path"
+                class="w-full h-24 object-contain rounded bg-muted/20"
+              />
+            </div>
           </div>
         </div>
       </div>
