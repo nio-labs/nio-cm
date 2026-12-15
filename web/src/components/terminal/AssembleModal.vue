@@ -357,6 +357,15 @@ function handleJump(role: AssembleRole) {
             <Badge v-if="assembleStore.activeRun.worktree_branch" variant="outline" class="text-[10px] font-mono">
               wt: {{ assembleStore.activeRun.worktree_branch }}
             </Badge>
+            <button
+              v-if="assembleStore.activeRun.worktree_path && assembleStore.activeRun.status !== 'running'"
+              type="button"
+              @click="assembleStore.cleanupRunWorktree(assembleStore.activeRun)"
+              class="text-[10px] font-medium text-muted-foreground hover:text-destructive underline"
+              title="Remove temporary Assemble worktree"
+            >
+              Clean Up WT
+            </button>
             <Badge variant="outline" class="text-[10px]" :class="statusBadgeClass(assembleStore.activeRun.status)">
               {{ assembleStore.activeRun.status }}
             </Badge>
@@ -384,6 +393,14 @@ function handleJump(role: AssembleRole) {
               class="text-left text-[10px] font-medium text-primary hover:underline"
             >
               Jump to Pane →
+            </button>
+            <button
+              v-if="st.status === 'failed'"
+              type="button"
+              @click="assembleStore.retryStage(st.config.role)"
+              class="text-left text-[10px] font-medium text-amber-500 hover:underline"
+            >
+              Retry Stage ↻
             </button>
           </div>
         </div>

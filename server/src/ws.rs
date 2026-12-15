@@ -257,7 +257,17 @@ async fn handle_command(
 
             let res = {
                 let mut mgr = pty_manager.lock().await;
-                mgr.spawn_with_env(session_id.clone(), shell, raw_args, cwd, cols, rows, env)?
+                mgr.spawn_with_env(
+                    session_id.clone(),
+                    crate::pty::PtySpawnOptions {
+                        shell,
+                        args: raw_args,
+                        cwd,
+                        cols,
+                        rows,
+                        env,
+                    },
+                )?
             };
 
             // Attach subscriber

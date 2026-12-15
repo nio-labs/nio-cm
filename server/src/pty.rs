@@ -16,6 +16,16 @@ pub struct PtySession {
     pub pid: u32,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct PtySpawnOptions {
+    pub shell: Option<String>,
+    pub args: Option<Vec<String>>,
+    pub cwd: Option<String>,
+    pub cols: u32,
+    pub rows: u32,
+    pub env: Option<HashMap<String, String>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AttachInfo {
     pub pid: u32,
@@ -189,19 +199,32 @@ impl PtyManager {
         cols: u32,
         rows: u32,
     ) -> Result<PtySession, String> {
-        self.spawn_with_env(session_id, shell, args, cwd, cols, rows, None)
+        self.spawn_with_env(
+            session_id,
+            PtySpawnOptions {
+                shell,
+                args,
+                cwd,
+                cols,
+                rows,
+                env: None,
+            },
+        )
     }
 
     pub fn spawn_with_env(
         &mut self,
         session_id: String,
-        shell: Option<String>,
-        args: Option<Vec<String>>,
-        cwd: Option<String>,
-        cols: u32,
-        rows: u32,
-        env: Option<HashMap<String, String>>,
+        opts: PtySpawnOptions,
     ) -> Result<PtySession, String> {
+        let PtySpawnOptions {
+            shell,
+            args,
+            cwd,
+            cols,
+            rows,
+            env,
+        } = opts;
         if let Some(existing) = self.sessions.get(&session_id) {
             let is_exited = existing.state.lock().map(|st| st.exited).unwrap_or(true);
             if !is_exited {

@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     fs,
+    net::{TcpStream, ToSocketAddrs},
     path::PathBuf,
     process::Command,
     sync::{LazyLock, Mutex},
+    time::Duration,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -124,6 +126,81 @@ pub fn parse_nvidia_smi_csv(raw: &str) -> Vec<GpuDeviceInfo> {
         .collect()
 }
 
+pub fn parse_rocm_smi_csv(raw: &str) -> Vec<GpuDeviceInfo> {
+    let mut devices = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.to_ascii_lowercase().starts_with("device,") {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split(',').map(str::trim).collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let name = if parts[0].is_empty() {
+            "AMD Radeon GPU".to_string()
+        } else {
+            parts[0].to_string()
+        };
+        let total_bytes = parts[1].parse::<u64>().unwrap_or(0);
+        let used_bytes = parts[2].parse::<u64>().unwrap_or(0);
+        let vram_total_mb = if total_bytes > 1_000_000 {
+            total_bytes / (1024 * 1024)
+        } else {
+            total_bytes
+        };
+        let used_mb = if used_bytes > 1_000_000 {
+            used_bytes / (1024 * 1024)
+        } else {
+            used_bytes
+        };
+        let vram_free_mb = vram_total_mb.saturating_sub(used_mb);
+        let utilization_pct = parts.get(3).and_then(|s| s.parse::<u8>().ok());
+        let temperature_c = parts.get(4).and_then(|s| s.parse::<u8>().ok());
+        devices.push(GpuDeviceInfo {
+            name,
+            vendor: "amd".to_string(),
+            vram_total_mb,
+            vram_free_mb,
+            utilization_pct,
+            temperature_c,
+        });
+    }
+    devices
+}
+
+pub fn check_endpoint_reachable(raw_url: &str) -> bool {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let (default_port, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        (443u16, r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        (80u16, r)
+    } else {
+        (80u16, trimmed)
+    };
+    let host_port = rest.split('/').next().unwrap_or("").trim();
+    if host_port.is_empty() {
+        return false;
+    }
+    let addr_str = if host_port.contains(':') {
+        host_port.to_string()
+    } else {
+        format!("{host_port}:{default_port}")
+    };
+    let Ok(addrs) = addr_str.to_socket_addrs() else {
+        return false;
+    };
+    for addr in addrs {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(800)).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn probe_gpu_telemetry() -> GpuTelemetry {
     if let Ok(out) = Command::new("nvidia-smi")
         .args([
@@ -145,6 +222,23 @@ pub fn probe_gpu_telemetry() -> GpuTelemetry {
         }
     }
 
+    if let Ok(out) = Command::new("rocm-smi")
+        .args(["--showmeminfo", "vram", "--showuse", "--showtemp", "--csv"])
+        .output()
+    {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let devices = parse_rocm_smi_csv(&text);
+            if !devices.is_empty() {
+                return GpuTelemetry {
+                    available: true,
+                    devices,
+                    backend: "rocm".to_string(),
+                };
+            }
+        }
+    }
+
     if cfg!(target_os = "macos") {
         if let Ok(out) = Command::new("system_profiler")
             .args(["SPDisplaysDataType"])
@@ -159,12 +253,20 @@ pub fn probe_gpu_telemetry() -> GpuTelemetry {
                         .map(str::trim)
                         .unwrap_or("Apple GPU")
                         .to_string();
+                    let unified_mb = Command::new("sysctl")
+                        .args(["-n", "hw.memsize"])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok())
+                        .map(|bytes| bytes / (1024 * 1024))
+                        .unwrap_or(0);
                     return GpuTelemetry {
                         available: true,
                         devices: vec![GpuDeviceInfo {
                             name,
                             vendor: "apple".to_string(),
-                            vram_total_mb: 0,
+                            vram_total_mb: unified_mb,
                             vram_free_mb: 0,
                             utilization_pct: None,
                             temperature_c: None,
@@ -230,17 +332,31 @@ pub async fn gpu_hub_handler(
         return desk::unauthorized_response();
     }
     let cfg = load_gpu_config();
-    let telemetry = tokio::task::spawn_blocking(probe_gpu_telemetry)
-        .await
-        .unwrap_or(GpuTelemetry {
+    let cfg_clone = cfg.clone();
+    let (telemetry, hub_reachable) = tokio::task::spawn_blocking(move || {
+        let tel = probe_gpu_telemetry();
+        let target_url = if !cfg_clone.openai_base_url.trim().is_empty() {
+            cfg_clone.openai_base_url.trim()
+        } else {
+            cfg_clone.ollama_url.trim()
+        };
+        let reachable = cfg_clone.enabled && check_endpoint_reachable(target_url);
+        (tel, reachable)
+    })
+    .await
+    .unwrap_or((
+        GpuTelemetry {
             available: false,
             devices: Vec::new(),
             backend: "none".to_string(),
-        });
+        },
+        false,
+    ));
     Json(json!({
         "ok": true,
         "config": cfg,
         "gpu": telemetry,
+        "hub_reachable": hub_reachable,
     }))
     .into_response()
 }
@@ -261,5 +377,17 @@ mod tests {
         assert_eq!(devices[0].utilization_pct, Some(12));
         assert_eq!(devices[0].temperature_c, Some(48));
         assert_eq!(devices[1].vendor, "nvidia");
+    }
+
+    #[test]
+    fn parses_rocm_smi_csv_output() {
+        let sample = "device,VRAM Total Memory (B),VRAM Total Used Memory (B),GPU use (%),Temperature (Sensor edge) (C)\ncard0, 17179869184, 2147483648, 25, 52\n";
+        let devices = parse_rocm_smi_csv(sample);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].vendor, "amd");
+        assert_eq!(devices[0].vram_total_mb, 16384);
+        assert_eq!(devices[0].vram_free_mb, 14336);
+        assert_eq!(devices[0].utilization_pct, Some(25));
+        assert_eq!(devices[0].temperature_c, Some(52));
     }
 }

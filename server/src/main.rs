@@ -325,6 +325,14 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
             post(worktree::git_apply_hunk_handler),
         )
         .route(
+            "/api/git/patch-export",
+            get(worktree::git_patch_export_handler),
+        )
+        .route(
+            "/api/git/patch-apply",
+            post(worktree::git_patch_apply_handler),
+        )
+        .route(
             "/api/snippets",
             get(snippets::list_snippets_handler).post(snippets::save_snippet_handler),
         )
@@ -637,6 +645,7 @@ mod tests {
             "/api/gpu/config",
             "/api/gpu/hub",
             "/api/assemble/runs",
+            "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app
                 .clone()

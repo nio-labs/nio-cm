@@ -67,6 +67,16 @@ export function buildPromptWithHandoff(run: AssembleRun, stage: AssembleStageSta
   return `${stage.prompt}\n\n[Previous Stage Context]\n${contextBlocks.join('\n\n')}`
 }
 
+export function normalizeRemoteCwd(cwd: string, deskId: string): string {
+  const trimmed = cwd.trim() || '~'
+  if (deskId === 'local' || trimmed.startsWith('~')) return trimmed
+  const m = trimmed.match(/^\/(?:home|Users)\/[^/]+(?:\/(.*))?$/)
+  if (m) {
+    return m[1] ? `~/${m[1]}` : '~'
+  }
+  return trimmed
+}
+
 export function buildAgentCliArgs(model: string, extraFlags: string): string[] | undefined {
   const args: string[] = []
   const m = model.trim()
@@ -88,6 +98,7 @@ export const useAssembleStore = defineStore('assemble', () => {
   const queueStore = useQueueStore()
   const ws = useWebSocket()
 
+  const ASSEMBLE_UI_STATE_KEY = 'niocm_assemble_state'
   const readinessByDesk = ref<Record<string, AgentReadiness[]>>({})
   const probing = ref(false)
   const launching = ref(false)
@@ -98,12 +109,30 @@ export const useAssembleStore = defineStore('assemble', () => {
   const errorMsg = ref('')
   const statusMsg = ref('')
 
+  function persistUiState() {
+    try {
+      localStorage.setItem(
+        ASSEMBLE_UI_STATE_KEY,
+        JSON.stringify({
+          activeRunId: activeRun.value?.id || null,
+          stagePaneIds: stagePaneIds.value,
+          activeStageRole: activeStageRole.value,
+        })
+      )
+    } catch {}
+  }
+
+  watch([() => activeRun.value?.id, stagePaneIds, activeStageRole], persistUiState, { deep: true })
+
   let stageStartedAt = 0
   let stageGeneration = 0
   let promptDelivered = false
   let advancing = false
   let activeStageSessionId = ''
   let activeStageOutput = ''
+  let activeStageDeskId = 'local'
+  let lastSyncedDeskId = 'local'
+  let deskCwds: Record<string, string> = {}
 
   if (typeof (ws as { onEvent?: unknown }).onEvent === 'function') {
     ;(
@@ -145,8 +174,26 @@ export const useAssembleStore = defineStore('assemble', () => {
       const data = await res.json()
       if (data?.ok && Array.isArray(data.runs)) {
         runs.value = data.runs
+        let saved: {
+          activeRunId?: string | null
+          stagePaneIds?: Record<string, string>
+          activeStageRole?: AssembleRole | null
+        } | null = null
+        try {
+          const raw = localStorage.getItem(ASSEMBLE_UI_STATE_KEY)
+          if (raw) saved = JSON.parse(raw)
+        } catch {}
         if (!activeRun.value && runs.value.length > 0) {
-          activeRun.value = runs.value[0]
+          const matched = saved?.activeRunId
+            ? runs.value.find((r) => r.id === saved?.activeRunId)
+            : undefined
+          activeRun.value = matched || runs.value[0]
+          if (matched && saved?.stagePaneIds && Object.keys(stagePaneIds.value).length === 0) {
+            stagePaneIds.value = saved.stagePaneIds
+          }
+          if (matched && matched.status === 'running' && saved?.activeStageRole) {
+            activeStageRole.value = saved.activeStageRole
+          }
         }
       }
     } catch {}
@@ -179,6 +226,50 @@ export const useAssembleStore = defineStore('assemble', () => {
     return null
   }
 
+  async function syncWorktreeAcrossDesks(
+    srcDeskId: string,
+    srcCwd: string,
+    dstDeskId: string,
+    dstBaseCwd: string,
+    worktreeBranch?: string
+  ): Promise<{ ok: true; targetCwd: string } | { ok: false; error: string }> {
+    try {
+      const expRes = await fetch(
+        deskStore.deskHttpUrl(
+          srcDeskId,
+          `/api/git/patch-export?cwd=${encodeURIComponent(srcCwd)}`
+        )
+      )
+      const expData = await expRes.json()
+      if (!expData?.ok) {
+        return { ok: false, error: expData?.error || `Failed to export patch from ${srcDeskId}` }
+      }
+      const needsWorktreeInit = Boolean(worktreeBranch && !deskCwds[dstDeskId])
+      if (!expData.has_changes && !needsWorktreeInit) {
+        return { ok: true, targetCwd: dstBaseCwd }
+      }
+      const applyRes = await fetch(deskStore.deskHttpUrl(dstDeskId, '/api/git/patch-apply'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cwd: dstBaseCwd,
+          branch: worktreeBranch || undefined,
+          create_worktree: needsWorktreeInit,
+          reset_clean: Boolean(deskCwds[dstDeskId] || needsWorktreeInit),
+          patch: expData.patch || '',
+          untracked: expData.untracked || [],
+        }),
+      })
+      const applyData = await applyRes.json()
+      if (!applyData?.ok) {
+        return { ok: false, error: applyData?.error || `Failed to apply patch on ${dstDeskId}` }
+      }
+      return { ok: true, targetCwd: applyData.target_cwd || dstBaseCwd }
+    } catch (e: unknown) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
   async function startNextPendingStage(run: AssembleRun) {
     if (run.status !== 'running') {
       activeStageRole.value = null
@@ -194,7 +285,32 @@ export const useAssembleStore = defineStore('assemble', () => {
     const role = nextStage.config.role
     const deskId = nextStage.config.desk_id || 'local'
     const agentCmd = nextStage.config.agent || 'nio'
-    const effectiveCwd = run.worktree_path || run.cwd
+    let effectiveCwd =
+      deskCwds[deskId] ||
+      (deskId === 'local'
+        ? run.worktree_path || run.cwd
+        : normalizeRemoteCwd(run.cwd, deskId))
+    if (deskId !== lastSyncedDeskId) {
+      const srcDesk = lastSyncedDeskId
+      const srcCwd = deskCwds[srcDesk] || run.worktree_path || run.cwd
+      statusMsg.value = `Syncing worktree from ${deskStore.deskLabel(srcDesk)} → ${deskStore.deskLabel(deskId)}...`
+      const synced = await syncWorktreeAcrossDesks(
+        srcDesk,
+        srcCwd,
+        deskId,
+        effectiveCwd,
+        run.worktree_branch
+      )
+      if (!synced.ok) {
+        errorMsg.value = `Cross-desk sync failed (${srcDesk} → ${deskId}): ${synced.error}`
+        await updateStageRemote(run.id, role, 'failed')
+        return
+      }
+      effectiveCwd = synced.targetCwd
+      deskCwds[deskId] = effectiveCwd
+    } else {
+      deskCwds[deskId] = effectiveCwd
+    }
     const stageEnv = nextStage.env && Object.keys(nextStage.env).length > 0 ? nextStage.env : undefined
 
     // Reuse an existing idle/done matching pane on that Desk only when cwd and env match,
@@ -224,6 +340,7 @@ export const useAssembleStore = defineStore('assemble', () => {
 
     stagePaneIds.value = { ...stagePaneIds.value, [role]: pane.id }
     activeStageRole.value = role
+    activeStageDeskId = deskId
     activeStageSessionId = pane.sessionId
     activeStageOutput = ''
     stageStartedAt = Date.now()
@@ -296,6 +413,8 @@ export const useAssembleStore = defineStore('assemble', () => {
       }
       const created: AssembleRun = data.run
       stagePaneIds.value = {}
+      deskCwds = { local: created.worktree_path || created.cwd }
+      lastSyncedDeskId = created.stages.find((s) => s.config.enabled)?.config.desk_id || 'local'
       activeRun.value = created
       runs.value.unshift(created)
       await startNextPendingStage(created)
@@ -313,6 +432,7 @@ export const useAssembleStore = defineStore('assemble', () => {
       const capturedOutput = activeStageOutput.trim() || undefined
       activeStageOutput = ''
       activeStageSessionId = ''
+      lastSyncedDeskId = activeStageDeskId
       const updated = await updateStageRemote(
         activeRun.value.id,
         activeStageRole.value,
@@ -350,6 +470,37 @@ export const useAssembleStore = defineStore('assemble', () => {
         await loadRuns()
       }
     } catch {}
+  }
+
+  async function retryStage(role: AssembleRole) {
+    if (!activeRun.value || advancing) return
+    errorMsg.value = ''
+    const updated = await updateStageRemote(activeRun.value.id, role, 'pending')
+    if (updated) {
+      await startNextPendingStage(updated)
+    }
+  }
+
+  async function cleanupRunWorktree(run: AssembleRun) {
+    if (!run.worktree_path) return
+    errorMsg.value = ''
+    try {
+      const url = deskStore.deskHttpUrl(
+        'local',
+        `/api/worktrees?cwd=${encodeURIComponent(run.cwd)}&path=${encodeURIComponent(run.worktree_path)}`
+      )
+      const res = await fetch(url, { method: 'DELETE' })
+      const data = await res.json()
+      if (!data?.ok) {
+        errorMsg.value = data?.error || 'Failed to remove worktree.'
+        return
+      }
+      run.worktree_path = ''
+      run.worktree_branch = ''
+      statusMsg.value = 'Cleaned up Assemble worktree.'
+    } catch (e: unknown) {
+      errorMsg.value = e instanceof Error ? e.message : String(e)
+    }
   }
 
   function jumpToStagePane(role: AssembleRole) {
@@ -397,6 +548,8 @@ export const useAssembleStore = defineStore('assemble', () => {
     loadRuns,
     launchRun,
     completeActiveStageAndAdvance,
+    retryStage,
+    cleanupRunWorktree,
     abortActiveRun,
     jumpToStagePane,
   }

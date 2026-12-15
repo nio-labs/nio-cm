@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import {
   buildAgentCliArgs,
   buildPromptWithHandoff,
+  normalizeRemoteCwd,
   stripAnsi,
   useAssembleStore,
 } from './assembleStore'
@@ -288,6 +289,197 @@ describe('useAssembleStore', () => {
     await store.completeActiveStageAndAdvance()
     expect(gridStore.activePanes[1].cwd).toBe('/tmp/app-wt')
     expect(gridStore.activePanes[1].env).toBeUndefined()
+
+    vi.unstubAllGlobals()
+  })
+
+  it('syncs worktree patch across desks when next stage targets a different desk', async () => {
+    const store = useAssembleStore()
+    const gridStore = useGridStore()
+
+    const multiDeskRun = {
+      id: 'asm_xdesk',
+      goal: 'Cross-desk verify',
+      cwd: '/tmp/app',
+      worktree_branch: 'assemble-99',
+      worktree_path: '/tmp/app-wt',
+      status: 'running',
+      created_at_ms: 1,
+      stages: [
+        {
+          config: {
+            role: 'developing',
+            enabled: true,
+            agent: 'claude',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: true,
+            use_gpu_hub: false,
+          },
+          status: 'pending',
+          prompt: 'Develop on local',
+          handoff_id: '',
+          output: '',
+        },
+        {
+          config: {
+            role: 'verifying',
+            enabled: true,
+            agent: 'nio',
+            desk_id: 'gpu-box',
+            model: '',
+            extra_flags: '',
+            use_worktree: false,
+            use_gpu_hub: false,
+          },
+          status: 'pending',
+          prompt: 'Verify on gpu-box',
+          handoff_id: '',
+          output: '',
+        },
+      ],
+    }
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ json: async () => ({ ok: true, run: multiDeskRun }) })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...multiDeskRun,
+            stages: [{ ...multiDeskRun.stages[0], status: 'running' }, multiDeskRun.stages[1]],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...multiDeskRun,
+            stages: [{ ...multiDeskRun.stages[0], status: 'completed' }, multiDeskRun.stages[1]],
+          },
+        }),
+      })
+      // patch-export from local
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          has_changes: true,
+          patch: 'diff --git a/a.txt b/a.txt\n',
+          untracked: [],
+        }),
+      })
+      // patch-apply on gpu-box
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          target_cwd: '/tmp/app-wt-assemble-99',
+        }),
+      })
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...multiDeskRun,
+            stages: [
+              { ...multiDeskRun.stages[0], status: 'completed' },
+              { ...multiDeskRun.stages[1], status: 'running' },
+            ],
+          },
+        }),
+      })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    await store.launchRun({
+      goal: 'Cross-desk verify',
+      cwd: '/tmp/app',
+      stages: multiDeskRun.stages.map((s) => s.config as any),
+    })
+
+    await store.completeActiveStageAndAdvance()
+
+    const calledUrls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(calledUrls.some((u) => u.includes('/api/git/patch-export'))).toBe(true)
+    expect(calledUrls.some((u) => u.includes('/api/git/patch-apply'))).toBe(true)
+    expect(gridStore.activePanes[1].deskId).toBe('gpu-box')
+    expect(gridStore.activePanes[1].cwd).toBe('/tmp/app-wt-assemble-99')
+
+    vi.unstubAllGlobals()
+  })
+
+  it('normalizes remote home paths and supports retryStage and cleanupRunWorktree', async () => {
+    expect(normalizeRemoteCwd('/home/mn/nio-labs/nio-cm', 'local')).toBe('/home/mn/nio-labs/nio-cm')
+    expect(normalizeRemoteCwd('/home/mn/nio-labs/nio-cm', 'gpu-box')).toBe('~/nio-labs/nio-cm')
+    expect(normalizeRemoteCwd('/Users/alice/work/app', 'mac-mini')).toBe('~/work/app')
+
+    const store = useAssembleStore()
+    const failedRun = {
+      id: 'asm_retry',
+      goal: 'Retry test',
+      cwd: '/tmp/app',
+      worktree_branch: 'assemble-2',
+      worktree_path: '/tmp/app-wt',
+      status: 'failed',
+      created_at_ms: 1,
+      stages: [
+        {
+          config: {
+            role: 'verifying' as const,
+            enabled: true,
+            agent: 'claude',
+            desk_id: 'local',
+            model: '',
+            extra_flags: '',
+            use_worktree: true,
+            use_gpu_hub: false,
+          },
+          status: 'failed',
+          prompt: 'Verify',
+          handoff_id: '',
+          output: '',
+        },
+      ],
+    }
+    store.activeRun = { ...failedRun }
+
+    const fetchMock = vi
+      .fn()
+      // retryStage -> updateStageRemote(pending)
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...failedRun,
+            status: 'running',
+            stages: [{ ...failedRun.stages[0], status: 'pending' }],
+          },
+        }),
+      })
+      // startNextPendingStage -> updateStageRemote(running)
+      .mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          run: {
+            ...failedRun,
+            status: 'running',
+            stages: [{ ...failedRun.stages[0], status: 'running' }],
+          },
+        }),
+      })
+      // cleanupRunWorktree -> DELETE /api/worktrees
+      .mockResolvedValueOnce({ json: async () => ({ ok: true }) })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    await store.retryStage('verifying')
+    expect(store.activeStageRole).toBe('verifying')
+
+    await store.cleanupRunWorktree(store.activeRun!)
+    expect(store.activeRun?.worktree_path).toBe('')
+    expect(store.activeRun?.worktree_branch).toBe('')
 
     vi.unstubAllGlobals()
   })

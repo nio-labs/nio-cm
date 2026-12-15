@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crate::desk;
 use axum::{
     extract::Query,
@@ -581,6 +582,270 @@ pub async fn git_apply_hunk_handler(
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UntrackedFilePayload {
+    pub path: String,
+    pub content_b64: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitPatchExportQuery {
+    pub token: Option<String>,
+    pub cwd: String,
+    pub base_commit: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitPatchApplyRequest {
+    pub cwd: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub create_worktree: bool,
+    #[serde(default)]
+    pub reset_clean: bool,
+    #[serde(default)]
+    pub patch: String,
+    #[serde(default)]
+    pub untracked: Vec<UntrackedFilePayload>,
+}
+
+fn expand_cwd(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('~') {
+        let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"));
+        if let Ok(h) = home {
+            return PathBuf::from(trimmed.replacen('~', &h, 1));
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn is_safe_rel_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.contains('\0') {
+        return false;
+    }
+    let p = std::path::Path::new(rel);
+    if p.is_absolute() {
+        return false;
+    }
+    p.components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+const MAX_UNTRACKED_FILE_BYTES: usize = 1024 * 1024;
+
+pub fn export_patch_sync(raw_cwd: &str, base_commit: Option<&str>) -> Result<serde_json::Value, String> {
+    let cwd = expand_cwd(raw_cwd);
+    if !cwd.is_dir() {
+        return Err("Target cwd directory does not exist".to_string());
+    }
+    let head_out = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| format!("git rev-parse error: {e}"))?;
+    if !head_out.status.success() {
+        return Err(String::from_utf8_lossy(&head_out.stderr).trim().to_string());
+    }
+    let head = String::from_utf8_lossy(&head_out.stdout).trim().to_string();
+    let base = base_commit
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("HEAD");
+
+    let diff_out = Command::new("git")
+        .args(["diff", "--binary", base])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| format!("git diff error: {e}"))?;
+    if !diff_out.status.success() {
+        return Err(String::from_utf8_lossy(&diff_out.stderr).trim().to_string());
+    }
+    let patch = String::from_utf8_lossy(&diff_out.stdout).to_string();
+
+    let ls_out = Command::new("git")
+        .args(["ls-files", "--others", "--exclude-standard", "-z"])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| format!("git ls-files error: {e}"))?;
+    let mut untracked = Vec::new();
+    if ls_out.status.success() {
+        for raw_path in ls_out.stdout.split(|&b| b == 0) {
+            if raw_path.is_empty() {
+                continue;
+            }
+            let rel = String::from_utf8_lossy(raw_path).to_string();
+            if !is_safe_rel_path(&rel) {
+                continue;
+            }
+            let full = cwd.join(&rel);
+            if let Ok(bytes) = std::fs::read(&full) {
+                if bytes.len() <= MAX_UNTRACKED_FILE_BYTES {
+                    untracked.push(UntrackedFilePayload {
+                        path: rel,
+                        content_b64: B64.encode(&bytes),
+                    });
+                }
+            }
+        }
+    }
+
+    let has_changes = !patch.trim().is_empty() || !untracked.is_empty();
+    Ok(json!({
+        "ok": true,
+        "head": head,
+        "base_commit": base,
+        "patch": patch,
+        "untracked": untracked,
+        "has_changes": has_changes,
+    }))
+}
+
+pub fn apply_patch_sync(req: &GitPatchApplyRequest) -> Result<serde_json::Value, String> {
+    let base_cwd = expand_cwd(&req.cwd);
+    if !base_cwd.is_dir() {
+        return Err("Target cwd directory does not exist".to_string());
+    }
+
+    let target_cwd = if req.create_worktree {
+        let branch = req
+            .branch
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Branch is required when create_worktree is true".to_string())?;
+        let base_name = base_cwd
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("repo");
+        let safe_dir = format!("{base_name}-wt-{}", branch.replace(['/', '\\', ' '], "-"));
+        let expected_wt = base_cwd.parent().unwrap_or(&base_cwd).join(&safe_dir);
+        if expected_wt.is_dir() {
+            expected_wt
+        } else {
+            let created = create_worktree_sync(base_cwd.to_string_lossy().as_ref(), branch)?;
+            PathBuf::from(created)
+        }
+    } else {
+        base_cwd
+    };
+
+    if req.reset_clean {
+        let reset_out = Command::new("git")
+            .args(["reset", "--hard", "HEAD"])
+            .current_dir(&target_cwd)
+            .output()
+            .map_err(|e| format!("git reset error: {e}"))?;
+        if !reset_out.status.success() {
+            return Err(String::from_utf8_lossy(&reset_out.stderr).trim().to_string());
+        }
+        let clean_out = Command::new("git")
+            .args(["clean", "-fd"])
+            .current_dir(&target_cwd)
+            .output()
+            .map_err(|e| format!("git clean error: {e}"))?;
+        if !clean_out.status.success() {
+            return Err(String::from_utf8_lossy(&clean_out.stderr).trim().to_string());
+        }
+    }
+
+    if !req.patch.trim().is_empty() {
+        let mut child = Command::new("git")
+            .args(["apply", "--binary", "--whitespace=nowarn", "-"])
+            .current_dir(&target_cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("git apply spawn error: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(req.patch.as_bytes());
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|e| format!("git apply error: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+    }
+
+    let mut untracked_count = 0usize;
+    for item in &req.untracked {
+        if !is_safe_rel_path(&item.path) {
+            return Err(format!("Invalid untracked path: {}", item.path));
+        }
+        let bytes = B64
+            .decode(item.content_b64.as_bytes())
+            .map_err(|e| format!("Invalid base64 for {}: {e}", item.path))?;
+        let dest = target_cwd.join(&item.path);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed creating parent dir: {e}"))?;
+        }
+        std::fs::write(&dest, bytes)
+            .map_err(|e| format!("Failed writing {}: {e}", item.path))?;
+        untracked_count += 1;
+    }
+
+    Ok(json!({
+        "ok": true,
+        "target_cwd": target_cwd.to_string_lossy().to_string(),
+        "applied_bytes": req.patch.len(),
+        "untracked_count": untracked_count,
+    }))
+}
+
+pub async fn git_patch_export_handler(
+    headers: HeaderMap,
+    Query(query): Query<GitPatchExportQuery>,
+) -> Response {
+    let token_q = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&token_q)) {
+        return desk::unauthorized_response();
+    }
+    let cwd = query.cwd;
+    let base = query.base_commit;
+    match tokio::task::spawn_blocking(move || export_patch_sync(&cwd, base.as_deref())).await {
+        Ok(Ok(val)) => Json(val).into_response(),
+        Ok(Err(err)) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("task error: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_patch_apply_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitPatchApplyRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    match tokio::task::spawn_blocking(move || apply_patch_sync(&req)).await {
+        Ok(Ok(val)) => Json(val).into_response(),
+        Ok(Err(err)) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": err })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("task error: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,5 +870,70 @@ mod tests {
         assert_eq!(files[0].hunks.len(), 1);
         assert_eq!(files[0].hunks[0].new_start, 1);
         assert!(files[0].hunks[0].patch.contains("+++ b/src/app.ts"));
+    }
+
+    #[test]
+    fn export_and_apply_patch_roundtrip_handles_modified_and_untracked_files() {
+        let base = std::env::temp_dir().join(format!("niocm_patch_sync_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let dst = base.join("dst");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+
+        for dir in [&src, &dst] {
+            assert!(Command::new("git").args(["init"]).current_dir(dir).status().unwrap().success());
+            assert!(Command::new("git").args(["config", "user.email", "test@example.com"]).current_dir(dir).status().unwrap().success());
+            assert!(Command::new("git").args(["config", "user.name", "Test"]).current_dir(dir).status().unwrap().success());
+            std::fs::write(dir.join("README.md"), "hello\n").unwrap();
+            assert!(Command::new("git").args(["add", "."]).current_dir(dir).status().unwrap().success());
+            assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(dir).status().unwrap().success());
+        }
+
+        // Modify tracked file and add untracked nested file in src
+        std::fs::write(src.join("README.md"), "hello world\n").unwrap();
+        std::fs::create_dir_all(src.join("nested")).unwrap();
+        std::fs::write(src.join("nested/new.txt"), "brand new\n").unwrap();
+
+        let exported = export_patch_sync(src.to_string_lossy().as_ref(), None).unwrap();
+        assert_eq!(exported["has_changes"], true);
+
+        let untracked: Vec<UntrackedFilePayload> =
+            serde_json::from_value(exported["untracked"].clone()).unwrap();
+        let applied = apply_patch_sync(&GitPatchApplyRequest {
+            cwd: dst.to_string_lossy().to_string(),
+            branch: None,
+            create_worktree: false,
+            reset_clean: true,
+            patch: exported["patch"].as_str().unwrap_or("").to_string(),
+            untracked,
+        })
+        .unwrap();
+        assert_eq!(applied["ok"], true);
+        assert_eq!(applied["untracked_count"], 1);
+        assert_eq!(std::fs::read_to_string(dst.join("README.md")).unwrap(), "hello world\n");
+        assert_eq!(std::fs::read_to_string(dst.join("nested/new.txt")).unwrap(), "brand new\n");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn apply_patch_rejects_parent_traversal_untracked_path() {
+        let base = std::env::temp_dir().join(format!("niocm_patch_trav_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let res = apply_patch_sync(&GitPatchApplyRequest {
+            cwd: base.to_string_lossy().to_string(),
+            branch: None,
+            create_worktree: false,
+            reset_clean: false,
+            patch: String::new(),
+            untracked: vec![UntrackedFilePayload {
+                path: "../escape.txt".to_string(),
+                content_b64: B64.encode(b"bad"),
+            }],
+        });
+        assert!(res.is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
