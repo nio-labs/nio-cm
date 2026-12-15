@@ -342,9 +342,15 @@ function handleJump(role: AssembleRole) {
           </Button>
         </div>
 
-        <Button size="sm" :disabled="assembleStore.launching" @click="handleLaunch" class="h-8 text-xs">
-          {{ assembleStore.launching ? 'Launching...' : 'Launch Nio Assemble' }}
-        </Button>
+        <div class="flex items-center gap-2">
+          <label class="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+            <input v-model="assembleStore.autoCheckpoints" type="checkbox" class="rounded" />
+            Auto-checkpoint before stages
+          </label>
+          <Button size="sm" :disabled="assembleStore.launching" @click="handleLaunch" class="h-8 text-xs">
+            {{ assembleStore.launching ? 'Launching...' : 'Launch Nio Assemble' }}
+          </Button>
+        </div>
       </div>
 
       <!-- Active / Latest Run Timeline -->

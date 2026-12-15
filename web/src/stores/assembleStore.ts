@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { useDeskStore } from './deskStore'
 import { useGridStore } from './gridStore'
 import { useQueueStore } from './queueStore'
+import { useCheckpointStore } from './checkpointStore'
 import { useWebSocket } from '../composables/useWebSocket'
 
 export type AssembleRole = 'planning' | 'developing' | 'verifying' | 'auditing'
@@ -96,9 +97,11 @@ export const useAssembleStore = defineStore('assemble', () => {
   const deskStore = useDeskStore()
   const gridStore = useGridStore()
   const queueStore = useQueueStore()
+  const checkpointStore = useCheckpointStore()
   const ws = useWebSocket()
 
   const ASSEMBLE_UI_STATE_KEY = 'niocm_assemble_state'
+  const autoCheckpoints = ref(false)
   const readinessByDesk = ref<Record<string, AgentReadiness[]>>({})
   const probing = ref(false)
   const launching = ref(false)
@@ -312,6 +315,9 @@ export const useAssembleStore = defineStore('assemble', () => {
       deskCwds[deskId] = effectiveCwd
     }
     const stageEnv = nextStage.env && Object.keys(nextStage.env).length > 0 ? nextStage.env : undefined
+    if (autoCheckpoints.value) {
+      await checkpointStore.createCheckpoint(effectiveCwd, `Assemble: before ${role}`, deskId)
+    }
 
     // Reuse an existing idle/done matching pane on that Desk only when cwd and env match,
     // otherwise spawn a new agent pane in the target worktree/env.
@@ -544,6 +550,7 @@ export const useAssembleStore = defineStore('assemble', () => {
     activeStageRole,
     errorMsg,
     statusMsg,
+    autoCheckpoints,
     probeDesks,
     loadRuns,
     launchRun,

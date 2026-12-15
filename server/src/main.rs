@@ -2,6 +2,7 @@ mod agents;
 mod alerts;
 mod assemble;
 mod bakeoff;
+mod checkpoints;
 mod clipboard;
 mod cron;
 mod desk;
@@ -315,6 +316,19 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route(
             "/api/bakeoff/runs/:id/discard",
             post(bakeoff::discard_bakeoff_handler),
+        )
+        .route(
+            "/api/checkpoints",
+            get(checkpoints::list_checkpoints_handler)
+                .post(checkpoints::create_checkpoint_handler),
+        )
+        .route(
+            "/api/checkpoints/:id/restore",
+            post(checkpoints::restore_checkpoint_handler),
+        )
+        .route(
+            "/api/checkpoints/:id",
+            axum::routing::delete(checkpoints::delete_checkpoint_handler),
         )
         .route(
             "/api/toolpacks",
@@ -663,6 +677,7 @@ mod tests {
             "/api/gpu/hub",
             "/api/assemble/runs",
             "/api/bakeoff/runs",
+            "/api/checkpoints",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

@@ -34,6 +34,7 @@ const emit = defineEmits<{
   (e: 'openQuickSearch', mode: 'files' | 'history'): void
   (e: 'openAssemble'): void
   (e: 'openBakeoff'): void
+  (e: 'openCheckpoints'): void
   (e: 'openSettings'): void
 }>()
 
@@ -233,6 +234,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Side-by-Side Agent Bake-Off',
       subtitle: 'Run 1 prompt across 2 agents in isolated worktrees and pick the winner',
       run: () => emit('openBakeoff'),
+    },
+    {
+      id: 'act-checkpoints',
+      category: 'Action',
+      title: 'Open Instant Agent Checkpoints & Rollback',
+      subtitle: 'Snapshot working tree before agent runs and restore in 1 second',
+      run: () => emit('openCheckpoints'),
     },
     {
       id: 'act-pipelines',

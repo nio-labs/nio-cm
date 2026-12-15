@@ -28,6 +28,7 @@ const SnippetsContextModal = defineAsyncComponent(() => import('../terminal/Snip
 const QuickSearchModal = defineAsyncComponent(() => import('../terminal/QuickSearchModal.vue'))
 const AssembleModal = defineAsyncComponent(() => import('../terminal/AssembleModal.vue'))
 const BakeoffModal = defineAsyncComponent(() => import('../terminal/BakeoffModal.vue'))
+const CheckpointsModal = defineAsyncComponent(() => import('../terminal/CheckpointsModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -57,6 +58,7 @@ const showAlertsModal = ref(false)
 const showPipelinesModal = ref(false)
 const showAssembleModal = ref(false)
 const showBakeoffModal = ref(false)
+const showCheckpointsModal = ref(false)
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -461,6 +463,17 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Bake-Off</span>
+      </Button>
+
+      <!-- Instant Checkpoints -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showCheckpointsModal = !showCheckpointsModal"
+        title="Instant Agent Checkpoints & Rollback"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Checkpoints</span>
       </Button>
 
       <!-- Agentic Pipeline Runner -->
@@ -1023,6 +1036,7 @@ function saveEdit() {
       @openPipelines="showPipelinesModal = true"
       @openAssemble="showAssembleModal = true"
       @openBakeoff="showBakeoffModal = true"
+      @openCheckpoints="showCheckpointsModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1036,6 +1050,7 @@ function saveEdit() {
 
     <AssembleModal v-if="showAssembleModal" @close="showAssembleModal = false" />
     <BakeoffModal v-if="showBakeoffModal" @close="showBakeoffModal = false" />
+    <CheckpointsModal v-if="showCheckpointsModal" @close="showCheckpointsModal = false" />
   </header>
 </template>
 
