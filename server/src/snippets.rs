@@ -329,7 +329,7 @@ pub async fn generate_context_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd = PathBuf::from(req.cwd.trim());
+    let cwd = desk::expand_tilde_path(&req.cwd);
     if !cwd.is_dir() {
         return (
             StatusCode::BAD_REQUEST,

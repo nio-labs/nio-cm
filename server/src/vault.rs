@@ -138,7 +138,7 @@ pub async fn apply_vault_handler(
         )
             .into_response();
     };
-    let cwd = PathBuf::from(req.cwd.trim());
+    let cwd = desk::expand_tilde_path(&req.cwd);
     if !cwd.is_dir() {
         return (
             StatusCode::BAD_REQUEST,

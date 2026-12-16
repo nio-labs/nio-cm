@@ -146,7 +146,7 @@ pub async fn create_worktree_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd = PathBuf::from(req.cwd.trim());
+    let cwd = expand_cwd(&req.cwd);
     let branch = req.branch.trim();
     if !cwd.is_dir() || branch.is_empty() {
         return (
@@ -529,7 +529,7 @@ pub async fn git_stage_handler(
     };
     let out = Command::new("git")
         .args(args)
-        .current_dir(req.cwd.trim())
+        .current_dir(expand_cwd(&req.cwd))
         .output();
     match out {
         Ok(res) if res.status.success() => Json(json!({ "ok": true })).into_response(),
@@ -569,7 +569,7 @@ pub async fn git_apply_hunk_handler(
 
     let mut child = match Command::new("git")
         .args(args)
-        .current_dir(req.cwd.trim())
+        .current_dir(expand_cwd(&req.cwd))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -632,14 +632,7 @@ pub struct GitPatchApplyRequest {
 }
 
 fn expand_cwd(raw: &str) -> PathBuf {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('~') {
-        let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"));
-        if let Ok(h) = home {
-            return PathBuf::from(trimmed.replacen('~', &h, 1));
-        }
-    }
-    PathBuf::from(trimmed)
+    desk::expand_tilde_path(raw)
 }
 
 fn is_safe_rel_path(rel: &str) -> bool {
@@ -1207,12 +1200,7 @@ pub async fn git_commit_handler(
         )
             .into_response();
     }
-    let cwd = req.cwd.unwrap_or_else(|| ".".to_string());
-    let dir = PathBuf::from(if cwd.trim().is_empty() {
-        "."
-    } else {
-        cwd.trim()
-    });
+    let dir = expand_cwd(req.cwd.as_deref().unwrap_or("."));
     let out = Command::new("git")
         .args(["commit", "-m", &msg])
         .current_dir(&dir)

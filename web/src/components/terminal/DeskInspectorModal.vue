@@ -21,6 +21,12 @@ interface ProcessInfo {
   mem_mb: number
 }
 
+const SYSTEM_PORTS = new Set([135, 137, 138, 139, 445])
+
+function isSystemPort(port: number): boolean {
+  return SYSTEM_PORTS.has(port)
+}
+
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
@@ -188,7 +194,8 @@ onUnmounted(() => {
             <span v-if="p.process" class="text-foreground truncate">{{ p.process }}</span>
             <span v-if="p.pid" class="text-[10px] text-muted-foreground">PID {{ p.pid }}</span>
           </div>
-          <Button variant="outline" size="sm" @click="openOrTunnelPort(p.port)">
+          <span v-if="isSystemPort(p.port)" class="text-[10px] text-muted-foreground px-1.5">System</span>
+          <Button v-else variant="outline" size="sm" @click="openOrTunnelPort(p.port)">
             {{ activeDeskId === 'local' ? 'Open' : 'Tunnel & Open' }}
           </Button>
         </div>
@@ -235,9 +242,5 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-
-    <template #footer>
-      <Button variant="ghost" size="sm" @click="emit('close')">Close</Button>
-    </template>
   </AppModal>
 </template>

@@ -6,6 +6,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    path::PathBuf,
     process::Command,
     sync::{LazyLock, Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -20,6 +21,24 @@ pub fn set_server_port(port: u16) {
 
 pub fn server_port() -> u16 {
     SERVER_PORT.get().copied().unwrap_or(1422)
+}
+
+/// Expands a leading `~`, `~/`, or `~\` in a workspace path to the user's home directory.
+pub fn expand_tilde_path(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return PathBuf::from(".");
+    }
+    if trimmed == "~" || trimmed.starts_with("~/") || trimmed.starts_with("~\\") {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let home_path = PathBuf::from(home);
+            if trimmed == "~" {
+                return home_path;
+            }
+            return home_path.join(&trimmed[2..]);
+        }
+    }
+    PathBuf::from(trimmed)
 }
 
 #[derive(Deserialize, Default)]

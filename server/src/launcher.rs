@@ -7,7 +7,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Debug, Deserialize)]
@@ -141,8 +141,7 @@ pub async fn discover_handler(
     if !desk::is_authorized(&headers, Some(&tq)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = query.cwd.as_deref().unwrap_or(".").trim();
-    let dir = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let dir = desk::expand_tilde_path(query.cwd.as_deref().unwrap_or("."));
     if !dir.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -212,8 +211,7 @@ pub async fn compose_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let dir = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let dir = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     let mut args: Vec<String> = vec!["compose".to_string()];
     match req.action.trim() {
         "up" => {

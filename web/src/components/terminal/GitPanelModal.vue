@@ -586,9 +586,5 @@ onMounted(() => {
         </Button>
       </div>
     </div>
-
-    <template #footer>
-      <Button variant="ghost" size="sm" @click="emit('close')">Close</Button>
-    </template>
   </AppModal>
 </template>

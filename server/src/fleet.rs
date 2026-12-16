@@ -198,14 +198,17 @@ fn command_exists(bin: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+fn resolve_cwd(raw: &str) -> PathBuf {
+    desk::expand_tilde_path(raw)
+}
+
 pub fn probe_environment(cwd: &str) -> serde_json::Value {
-    let trimmed = cwd.trim();
-    let target = StdPath::new(if trimmed.is_empty() { "." } else { trimmed });
+    let target = resolve_cwd(cwd);
     let cwd_exists = target.is_dir();
     let is_git_repo = cwd_exists
         && Command::new("git")
             .args(["rev-parse", "--is-inside-work-tree"])
-            .current_dir(target)
+            .current_dir(&target)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -433,8 +436,8 @@ fn run_shell_step(
 
 fn execute_job_blocking(req: FleetExecRequest, job: Arc<LiveJob>) {
     let start = Instant::now();
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let base_cwd = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".");
+    let base_cwd = resolve_cwd(cwd_raw);
     let timeout_secs = req
         .timeout_secs
         .unwrap_or(DEFAULT_TIMEOUT_SECS)

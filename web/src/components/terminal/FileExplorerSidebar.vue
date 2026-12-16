@@ -10,6 +10,11 @@ import {
   XMarkIcon,
   PencilIcon,
   TrashIcon,
+  ChevronRightIcon,
+  ChevronDownIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  DocumentTextIcon,
 } from '@heroicons/vue/24/outline'
 
 const emit = defineEmits<{
@@ -34,6 +39,17 @@ const newPath = ref('')
 const renamingPath = ref<string | null>(null)
 const renameTarget = ref('')
 const confirmDeletePath = ref<string | null>(null)
+const expandedDirs = ref<Set<string>>(new Set())
+
+function toggleDir(dirPath: string) {
+  const next = new Set(expandedDirs.value)
+  if (next.has(dirPath)) {
+    next.delete(dirPath)
+  } else {
+    next.add(dirPath)
+  }
+  expandedDirs.value = next
+}
 
 async function loadTree() {
   loading.value = true
@@ -63,6 +79,69 @@ const filteredFiles = computed(() => {
   const q = filter.value.trim().toLowerCase()
   if (!q) return files.value
   return files.value.filter((f) => f.toLowerCase().includes(q))
+})
+
+interface TreeNode {
+  name: string
+  path: string
+  isDir: boolean
+  children: Map<string, TreeNode>
+}
+
+interface FlatTreeRow {
+  name: string
+  path: string
+  isDir: boolean
+  depth: number
+  expanded: boolean
+}
+
+const visibleRows = computed<FlatTreeRow[]>(() => {
+  const root = new Map<string, TreeNode>()
+  for (const rel of filteredFiles.value) {
+    const parts = rel.split('/').filter(Boolean)
+    let cursor = root
+    let acc = ''
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      acc = acc ? `${acc}/${part}` : part
+      const isDir = i < parts.length - 1
+      let node = cursor.get(part)
+      if (!node) {
+        node = { name: part, path: acc, isDir, children: new Map() }
+        cursor.set(part, node)
+      } else if (isDir && !node.isDir) {
+        node.isDir = true
+      }
+      cursor = node.children
+    }
+  }
+
+  const forceExpand = filter.value.trim().length > 0
+  const rows: FlatTreeRow[] = []
+
+  function walk(map: Map<string, TreeNode>, depth: number) {
+    const sorted = Array.from(map.values()).sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+      return a.name.localeCompare(b.name)
+    })
+    for (const node of sorted) {
+      const expanded = node.isDir && (forceExpand || expandedDirs.value.has(node.path))
+      rows.push({
+        name: node.name,
+        path: node.path,
+        isDir: node.isDir,
+        depth,
+        expanded,
+      })
+      if (node.isDir && expanded) {
+        walk(node.children, depth + 1)
+      }
+    }
+  }
+
+  walk(root, 0)
+  return rows
 })
 
 function openFile(relPath: string) {
@@ -230,15 +309,16 @@ onMounted(() => {
     </div>
 
     <div class="flex-1 overflow-y-auto p-1.5 space-y-0.5">
-      <div v-if="!filteredFiles.length && !loading" class="py-6 text-center text-[11px] text-muted-foreground">
+      <div v-if="!visibleRows.length && !loading" class="py-6 text-center text-[11px] text-muted-foreground">
         No files found.
       </div>
       <div
-        v-for="f in filteredFiles"
-        :key="f"
-        class="group flex items-center justify-between gap-1 rounded px-1.5 py-1 hover:bg-muted/70 transition-colors"
+        v-for="node in visibleRows"
+        :key="node.path"
+        :style="{ paddingLeft: `${6 + node.depth * 14}px` }"
+        class="group flex items-center justify-between gap-1 rounded pr-1.5 py-1 hover:bg-muted/70 transition-colors"
       >
-        <template v-if="renamingPath === f">
+        <template v-if="!node.isDir && renamingPath === node.path">
           <input
             v-model="renameTarget"
             type="text"
@@ -251,27 +331,38 @@ onMounted(() => {
         <template v-else>
           <button
             type="button"
-            @click="openFile(f)"
-            class="min-w-0 flex-1 text-left font-mono text-[11px] text-foreground/90 truncate"
-            :title="f"
+            @click="node.isDir ? toggleDir(node.path) : openFile(node.path)"
+            class="min-w-0 flex-1 flex items-center gap-1.5 text-left font-mono text-[11px] truncate"
+            :class="node.isDir ? 'text-foreground font-medium' : 'text-foreground/85'"
+            :title="node.path"
           >
-            {{ f }}
+            <template v-if="node.isDir">
+              <ChevronDownIcon v-if="node.expanded" class="w-3 h-3 shrink-0 text-muted-foreground" />
+              <ChevronRightIcon v-else class="w-3 h-3 shrink-0 text-muted-foreground" />
+              <FolderOpenIcon v-if="node.expanded" class="w-3.5 h-3.5 shrink-0 text-primary/80" />
+              <FolderIcon v-else class="w-3.5 h-3.5 shrink-0 text-primary/80" />
+            </template>
+            <template v-else>
+              <span class="w-3 shrink-0"></span>
+              <DocumentTextIcon class="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+            </template>
+            <span class="truncate">{{ node.name }}</span>
           </button>
-          <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 shrink-0">
+          <div v-if="!node.isDir" class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 shrink-0">
             <button
               type="button"
               class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
               title="Rename"
-              @click.stop="startRename(f)"
+              @click.stop="startRename(node.path)"
             >
               <PencilIcon class="w-3 h-3" />
             </button>
             <button
-              v-if="confirmDeletePath !== f"
+              v-if="confirmDeletePath !== node.path"
               type="button"
               class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-destructive"
               title="Delete"
-              @click.stop="confirmDeletePath = f"
+              @click.stop="confirmDeletePath = node.path"
             >
               <TrashIcon class="w-3 h-3" />
             </button>
@@ -279,7 +370,7 @@ onMounted(() => {
               v-else
               type="button"
               class="px-1 text-[10px] text-destructive font-semibold"
-              @click.stop="deleteEntry(f)"
+              @click.stop="deleteEntry(node.path)"
             >
               Del?
             </button>

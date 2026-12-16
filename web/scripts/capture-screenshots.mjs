@@ -83,7 +83,7 @@ async function main() {
     // 3. Distributed Fleet Runner
     await page.getByTitle('More Workspace & Agent Tools').click()
     await page.getByText('Distributed Fleet Runner').click()
-    await page.waitForTimeout(600)
+    await page.waitForTimeout(1500)
     await page.screenshot({ path: resolve(outDir, 'fleet-runner.png') })
     console.log('Saved fleet-runner.png')
     await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -94,7 +94,7 @@ async function main() {
     await page.waitForTimeout(1000)
     await page.screenshot({ path: resolve(outDir, 'git-panel.png') })
     console.log('Saved git-panel.png')
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.keyboard.press('Escape')
 
     // 5. Desk Process, Port & Log Inspector (via Tools dropdown)
     await page.getByTitle('More Workspace & Agent Tools').click()
@@ -102,7 +102,7 @@ async function main() {
     await page.waitForTimeout(1200)
     await page.screenshot({ path: resolve(outDir, 'desk-inspector.png') })
     console.log('Saved desk-inspector.png')
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.keyboard.press('Escape')
 
     await context.close()
 

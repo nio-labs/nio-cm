@@ -217,15 +217,7 @@ pub async fn list_file_tree_handler(
     if !desk::is_authorized(&headers, Some(&token_q)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = query.cwd.as_deref().unwrap_or(".").trim();
-    let root_buf = if cwd_raw == "~" {
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-    } else {
-        PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw })
-    };
+    let root_buf = desk::expand_tilde_path(query.cwd.as_deref().unwrap_or("."));
     let root = root_buf.as_path();
     if !root.is_dir() {
         return (
@@ -559,8 +551,7 @@ pub async fn search_files_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     if !root.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -590,8 +581,7 @@ pub async fn replace_files_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     if !root.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -682,8 +672,7 @@ pub async fn create_file_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     let target = match resolve_safe_rel_path(&root, &req.path) {
         Ok(p) => p,
         Err(msg) => {
@@ -732,8 +721,7 @@ pub async fn rename_file_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     let from = match resolve_safe_rel_path(&root, &req.from) {
         Ok(p) => p,
         Err(msg) => {
@@ -782,8 +770,7 @@ pub async fn delete_file_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
-    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
-    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root = desk::expand_tilde_path(req.cwd.as_deref().unwrap_or("."));
     let target = match resolve_safe_rel_path(&root, &req.path) {
         Ok(p) => p,
         Err(msg) => {
