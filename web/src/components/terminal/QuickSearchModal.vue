@@ -125,21 +125,22 @@ watch(
 )
 
 onMounted(async () => {
-  await fetchResults()
   await nextTick()
   inputEl.value?.focus()
+  await fetchResults()
 })
 </script>
 
 <template>
-  <div
-    class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-xs pt-[12vh] px-4"
-    @click.self="emit('close')"
-  >
+  <Teleport to="body">
     <div
-      class="w-full max-w-xl rounded-xl border border-border bg-card shadow-2xl overflow-hidden"
-      @keydown="handleKeydown"
+      class="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm pt-[12vh] px-4"
+      @click.self="emit('close')"
     >
+      <div
+        class="w-full max-w-xl rounded-xl border border-border ring-1 ring-white/10 bg-card shadow-2xl overflow-hidden"
+        @keydown="handleKeydown"
+      >
       <div class="flex items-center gap-2 border-b border-border/70 px-3 py-2">
         <div class="flex items-center gap-1 rounded-md bg-muted/60 p-0.5 text-[10px]">
           <button
@@ -216,5 +217,6 @@ onMounted(async () => {
         </template>
       </div>
     </div>
-  </div>
+    </div>
+  </Teleport>
 </template>

@@ -9,8 +9,7 @@ import TerminalPane from './TerminalPane.vue'
 import AppStreamPane from './AppStreamPane.vue'
 import MobileTouchBar from './MobileTouchBar.vue'
 import Button from '../ui/Button.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon, CommandLineIcon, AiSparklesIcon } from '@hugeicons/core-free-icons'
+import { CpuChipIcon, CommandLineIcon, SparklesIcon } from '@heroicons/vue/24/outline'
 
 const gridStore = useGridStore()
 const settingsStore = useSettingsStore()
@@ -371,7 +370,7 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
     <template v-else>
       <div class="h-full w-full flex flex-col items-center justify-center text-center p-6 space-y-4">
         <div class="h-16 w-16 rounded-2xl bg-[#008080]/10 border border-[#008080]/30 flex items-center justify-center text-primary shadow-inner">
-          <HugeiconsIcon :icon="Robot01Icon" class="w-8 h-8 animate-pulse text-[#008080]" />
+          <CpuChipIcon class="w-8 h-8 animate-pulse text-[#008080]" />
         </div>
 
         <div class="space-y-1 max-w-sm">
@@ -388,7 +387,7 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
             @click="gridStore.addAgentPane()"
             class="gap-1.5 shadow-md"
           >
-            <HugeiconsIcon :icon="AiSparklesIcon" class="w-3.5 h-3.5" />
+            <SparklesIcon class="w-3.5 h-3.5" />
             Launch {{ settingsStore.activeAgentLabel }} Agent
           </Button>
 
@@ -398,7 +397,7 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
             @click="gridStore.addShellPane()"
             class="gap-1.5"
           >
-            <HugeiconsIcon :icon="CommandLineIcon" class="w-3.5 h-3.5" />
+            <CommandLineIcon class="w-3.5 h-3.5" />
             Standard Shell
           </Button>
         </div>

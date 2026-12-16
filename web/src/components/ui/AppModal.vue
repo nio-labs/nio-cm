@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, useId } from 'vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
+import { XMarkIcon } from '@heroicons/vue/24/outline'
 import Button from './Button.vue'
 
-defineProps<{ title: string; description?: string }>()
+defineProps<{ title: string; description?: string; subtitle?: string; maxWidthClass?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const titleId = useId()
 const dialog = ref<HTMLElement | null>(null)
@@ -51,20 +50,21 @@ onUnmounted(() => previousFocus?.focus())
         role="dialog"
         aria-modal="true"
         :aria-labelledby="titleId"
-        class="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
+        class="bg-card border border-border rounded-xl shadow-2xl w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
+        :class="maxWidthClass || 'max-w-md'"
       >
-        <div class="flex items-start justify-between gap-4 px-5 py-4 border-b border-border bg-muted/30 shrink-0">
+        <div class="flex items-start justify-between gap-4 px-5 py-3.5 border-b border-border bg-muted/30 shrink-0">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div v-if="$slots.icon" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <slot name="icon" />
             </div>
-            <div>
-              <h2 :id="titleId" class="text-sm font-medium text-foreground">{{ title }}</h2>
-              <p v-if="description" class="mt-0.5 text-[11px] text-muted-foreground">{{ description }}</p>
+            <div class="min-w-0">
+              <h2 :id="titleId" class="text-sm font-semibold text-foreground truncate">{{ title }}</h2>
+              <p v-if="description || subtitle" class="mt-0.5 text-[11px] text-muted-foreground truncate">{{ description || subtitle }}</p>
             </div>
           </div>
           <Button variant="ghost" size="icon" :aria-label="`Close ${title.toLowerCase()}`" @click="emit('close')" class="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground">
-            <HugeiconsIcon :icon="Cancel01Icon" class="h-3.5 w-3.5" />
+            <XMarkIcon class="h-3.5 w-3.5" />
           </Button>
         </div>
         <div class="px-5 py-4 text-xs overflow-y-auto min-h-0 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border">

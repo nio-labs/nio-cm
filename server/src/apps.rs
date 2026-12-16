@@ -157,6 +157,7 @@ fn sanitize_id(raw: &str) -> String {
         .collect()
 }
 
+#[allow(dead_code)]
 pub fn parse_desktop_entry(raw: &str, path: &StdPath) -> Option<InstalledAppEntry> {
     let mut in_entry = false;
     let mut name = String::new();

@@ -7,8 +7,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Copy01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { DocumentDuplicateIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 
 export interface HandoffDraft {
   paneId?: string
@@ -346,7 +345,7 @@ async function copyHandoffPrompt(rec: HandoffRecord) {
           :disabled="loadingHistory"
           class="h-7 px-2 text-[11px]"
         >
-          <HugeiconsIcon :icon="RefreshIcon" class="w-3.5 h-3.5 mr-1" />
+          <ArrowPathIcon class="w-3.5 h-3.5 mr-1" />
           Refresh
         </Button>
       </div>
@@ -378,7 +377,7 @@ async function copyHandoffPrompt(rec: HandoffRecord) {
                 @click="copyHandoffPrompt(rec)"
                 class="h-6 px-2 text-[10px]"
               >
-                <HugeiconsIcon :icon="Copy01Icon" class="w-3 h-3 mr-1" />
+                <DocumentDuplicateIcon class="w-3 h-3 mr-1" />
                 {{ copiedId === rec.data_id ? 'Copied' : 'Prompt' }}
               </Button>
               <Button

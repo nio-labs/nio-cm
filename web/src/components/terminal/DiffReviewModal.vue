@@ -7,8 +7,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { CodeIcon } from '@hugeicons/core-free-icons'
+import { CodeBracketIcon } from '@heroicons/vue/24/outline'
 
 interface DiffLine {
   kind: 'ctx' | 'add' | 'del'
@@ -179,7 +178,7 @@ onMounted(() => {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="CodeIcon" class="w-4 h-4" />
+      <CodeBracketIcon class="w-4 h-4" />
     </template>
 
     <div class="space-y-3">

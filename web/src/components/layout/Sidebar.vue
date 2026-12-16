@@ -9,8 +9,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { MAX_WORKSPACES } from '../../stores/sessionStore'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { FolderManagementIcon, Add01Icon, Delete02Icon, ArrowRight01Icon, PanelLeftCloseIcon, PanelLeftOpenIcon, LaptopAddIcon, ComputerActivityIcon } from '@hugeicons/core-free-icons'
+import { FolderIcon, PlusIcon, TrashIcon, ChevronRightIcon, ChevronDoubleLeftIcon, ChevronDoubleRightIcon, ComputerDesktopIcon, ServerIcon } from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
 const deskStore = useDeskStore()
@@ -441,7 +440,7 @@ function saveEdit() {
           class="text-[10px] font-medium text-muted-foreground uppercase tracking-[0.14em] flex items-center gap-2"
         >
           <span class="w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center">
-            <HugeiconsIcon :icon="FolderManagementIcon" class="w-3.5 h-3.5" />
+            <FolderIcon class="w-3.5 h-3.5" />
           </span>
           Workspaces
         </span>
@@ -455,7 +454,7 @@ function saveEdit() {
             class="h-6 px-2 rounded-full border border-primary/20 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary text-[10px] gap-1 shrink-0"
             :title="sessionStore.sessions.length >= MAX_WORKSPACES ? `Workspace limit reached (${MAX_WORKSPACES})` : 'New Workspace'"
           >
-            <HugeiconsIcon :icon="Add01Icon" class="w-3 h-3" />
+            <PlusIcon class="w-3 h-3" />
             New
           </Button>
         </div>
@@ -470,7 +469,7 @@ function saveEdit() {
         :disabled="sessionStore.sessions.length >= MAX_WORKSPACES"
         :title="sessionStore.sessions.length >= MAX_WORKSPACES ? `Workspace limit reached (${MAX_WORKSPACES})` : 'New Workspace'"
       >
-        <HugeiconsIcon :icon="Add01Icon" class="w-4 h-4 text-primary" />
+        <PlusIcon class="w-4 h-4 text-primary" />
       </Button>
 
       <!-- Session list -->
@@ -530,12 +529,11 @@ function saveEdit() {
               title="Delete session"
               class="h-5 w-5 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
             >
-              <HugeiconsIcon :icon="Delete02Icon" class="w-3 h-3" />
+              <TrashIcon class="w-3 h-3" />
             </Button>
-            <HugeiconsIcon :icon="ArrowRight01Icon"
+            <ChevronRightIcon
               v-if="sessionStore.activeSessionId === s.id" 
-              class="w-3 h-3 text-muted-foreground" 
-            />
+              class="w-3 h-3 text-muted-foreground" />
           </div>
         </div>
       </div>
@@ -563,7 +561,7 @@ function saveEdit() {
               class="h-5 px-1.5 rounded-full border border-border bg-muted/40 text-muted-foreground hover:text-foreground text-[10px] gap-0.5"
               title="Add remote Desk (Tailscale, Cloudflared, Railway, LAN)"
             >
-              <HugeiconsIcon :icon="Add01Icon" class="w-2.5 h-2.5" />
+              <PlusIcon class="w-2.5 h-2.5" />
               Add
             </Button>
           </div>
@@ -616,7 +614,7 @@ function saveEdit() {
                   title="Desk details"
                   class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-primary"
                 >
-                  <HugeiconsIcon :icon="ComputerActivityIcon" class="w-2.5 h-2.5" />
+                  <ServerIcon class="w-2.5 h-2.5" />
                 </Button>
                 <Button
                   v-if="!d.isLocal"
@@ -626,7 +624,7 @@ function saveEdit() {
                   title="Remove Desk"
                   class="h-4 w-4 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
                 >
-                  <HugeiconsIcon :icon="Delete02Icon" class="w-2.5 h-2.5" />
+                  <TrashIcon class="w-2.5 h-2.5" />
                 </Button>
               </div>
             </div>
@@ -649,7 +647,7 @@ function saveEdit() {
       description="Connect a machine via Tailscale, Cloudflared, Railway, or LAN."
       @close="showAddDeskModal = false"
     >
-      <template #icon><HugeiconsIcon :icon="LaptopAddIcon" class="w-4 h-4" /></template>
+      <template #icon><ComputerDesktopIcon class="w-4 h-4" /></template>
       <div class="space-y-4">
         <div class="space-y-1.5">
           <div class="flex items-center justify-between">
@@ -824,7 +822,7 @@ function saveEdit() {
       description="Spin up an ephemeral Docker NioCM container on any connected Desk."
       @close="showSandboxModal = false"
     >
-      <template #icon><HugeiconsIcon :icon="LaptopAddIcon" class="w-4 h-4" /></template>
+      <template #icon><ComputerDesktopIcon class="w-4 h-4" /></template>
       <div class="space-y-3 text-xs">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div class="space-y-1">
@@ -918,7 +916,7 @@ function saveEdit() {
       description="Machine telemetry & connection details."
       @close="detailDeskId = null"
     >
-      <template #icon><HugeiconsIcon :icon="ComputerActivityIcon" class="w-4 h-4" /></template>
+      <template #icon><ServerIcon class="w-4 h-4" /></template>
       <div class="space-y-2.5 text-xs">
         <div class="flex items-center justify-between py-1.5 border-b border-border/50">
           <span class="text-muted-foreground">Status</span>
@@ -1057,8 +1055,8 @@ function saveEdit() {
           : 'h-7 w-full justify-start gap-2 px-2 text-[11px] text-muted-foreground hover:text-foreground'"
         :title="isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'"
       >
-        <HugeiconsIcon :icon="PanelLeftCloseIcon" v-if="isCollapsed" class="w-4 h-4" />
-        <HugeiconsIcon :icon="PanelLeftOpenIcon" v-else class="w-4 h-4" />
+        <ChevronDoubleLeftIcon v-if="isCollapsed" class="w-4 h-4" />
+        <ChevronDoubleRightIcon v-else class="w-4 h-4" />
         <span v-if="!isCollapsed">Collapse sidebar</span>
       </Button>
     </div>

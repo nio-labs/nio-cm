@@ -21,6 +21,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/screenshots/workspace.png" alt="NioCM Multi-Desk Agentic Workspace" width="100%">
+</p>
+
 ## Why NioCM?
 
 Modern AI-assisted development doesn't happen in a single terminal tab. You run **Claude Code, Gemini CLI, Codex, and NioAI** in parallel, test across **macOS, Linux, and Windows**, manage **dev servers, Docker Compose stacks, and Git branches**, and supervise remote VMs or GPU boxes.
@@ -31,6 +35,21 @@ Modern AI-assisted development doesn't happen in a single terminal tab. You run 
 - **Multi-Desk Mesh** over Local, LAN, Tailscale (auto-discovered), Cloudflared, Railway, Koyeb, and ephemeral **Docker Sandboxes**.
 - **Distributed Multi-Desk Fleet Runner** to shard and execute Playwright, Vitest, Cargo, or custom commands across 2–3 or all Desks simultaneously.
 - **Built-in IDE & Safety Essentials**: Workspace File Explorer, CodeMirror Editor with Live Markdown/JSON/CSV Preview, Global Search & Replace, Git Stage/Diff/Hunk/Branch Compare/Commit Drafts, Process/Port/Log Inspector, and **Prod-Desk Command Guardrails**.
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><strong>Command Palette &amp; <code>@desk</code> Router</strong><br><img src="docs/screenshots/command-palette.png" alt="Command Palette"></td>
+    <td width="50%"><strong>Distributed Multi-Desk Fleet Runner</strong><br><img src="docs/screenshots/fleet-runner.png" alt="Distributed Fleet Runner"></td>
+  </tr>
+  <tr>
+    <td width="50%"><strong>Git Stage, Diff &amp; Branch Compare</strong><br><img src="docs/screenshots/git-panel.png" alt="Git Stage &amp; Diff Panel"></td>
+    <td width="50%"><strong>Desk Process, Port &amp; Log Inspector</strong><br><img src="docs/screenshots/desk-inspector.png" alt="Desk Inspector"></td>
+  </tr>
+</table>
 
 ---
 

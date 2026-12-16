@@ -6,8 +6,7 @@ import { useProfileStore } from '../../stores/profileStore'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Delete02Icon } from '@hugeicons/core-free-icons'
+import { TrashIcon } from '@heroicons/vue/24/outline'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -152,7 +151,7 @@ async function handleApply(id: string, mode: 'replace' | 'new_workspace') {
                 class="h-7 w-7 text-muted-foreground hover:text-destructive"
                 title="Delete profile"
               >
-                <HugeiconsIcon :icon="Delete02Icon" class="w-3.5 h-3.5" />
+                <TrashIcon class="w-3.5 h-3.5" />
               </Button>
             </div>
           </div>

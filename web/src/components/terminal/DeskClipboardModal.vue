@@ -6,8 +6,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { ClipboardListIcon } from '@hugeicons/core-free-icons'
+import { ClipboardDocumentListIcon } from '@heroicons/vue/24/outline'
 
 interface ClipboardItem {
   id: string
@@ -153,7 +152,7 @@ onMounted(() => {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="ClipboardListIcon" class="w-4 h-4" />
+      <ClipboardDocumentListIcon class="w-4 h-4" />
     </template>
 
     <div class="space-y-3.5">

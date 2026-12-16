@@ -11,8 +11,7 @@ import {
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { ArrowPathIcon } from '@heroicons/vue/24/outline'
 
 interface StageForm {
   role: AssembleRole
@@ -224,7 +223,7 @@ function handleJump(role: AssembleRole) {
             :disabled="assembleStore.probing"
             class="h-7 px-2 text-[11px]"
           >
-            <HugeiconsIcon :icon="RefreshIcon" class="w-3.5 h-3.5 mr-1" />
+            <ArrowPathIcon class="w-3.5 h-3.5 mr-1" />
             {{ assembleStore.probing ? 'Probing...' : 'Re-probe Agents' }}
           </Button>
         </div>

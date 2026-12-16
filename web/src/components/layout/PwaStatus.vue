@@ -3,8 +3,7 @@ import { ref } from 'vue'
 import { usePwa } from '../../composables/usePwa'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Settings01Icon } from '@hugeicons/core-free-icons'
+import { Cog6ToothIcon } from '@heroicons/vue/24/outline'
 
 const { isOnline, needRefresh, showUpdateDialog, reviewUpdate, dismissUpdate, reloadToUpdate } = usePwa()
 const updateDeferred = ref(false)
@@ -39,7 +38,7 @@ async function update() {
   </div>
 
   <AppModal v-if="showUpdateDialog" title="Update NioCM" description="Reload when your terminal work is finished." @close="dismissUpdate">
-    <template #icon><HugeiconsIcon :icon="Settings01Icon" class="h-4 w-4" /></template>
+    <template #icon><Cog6ToothIcon class="h-4 w-4" /></template>
     <p class="text-muted-foreground">Reloading stops active terminal processes and restores your workspace layout. Finish or save your work before continuing.</p>
     <p v-if="updateError" role="alert" class="mt-3 text-destructive">{{ updateError }}</p>
     <template #footer>

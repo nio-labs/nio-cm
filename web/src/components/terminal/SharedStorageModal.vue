@@ -6,8 +6,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { FolderOpenIcon } from '@hugeicons/core-free-icons'
+import { FolderOpenIcon } from '@heroicons/vue/24/outline'
 
 interface StorageEntry {
   name: string
@@ -250,7 +249,7 @@ onMounted(() => {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="FolderOpenIcon" class="w-4 h-4" />
+      <FolderOpenIcon class="w-4 h-4" />
     </template>
 
     <div class="space-y-4">

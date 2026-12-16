@@ -1107,11 +1107,7 @@ pub async fn git_status_handler(headers: HeaderMap, Query(query): Query<GitCwdQu
         return desk::unauthorized_response();
     }
     let cwd = query.cwd.unwrap_or_else(|| ".".to_string());
-    let dir = PathBuf::from(if cwd.trim().is_empty() {
-        "."
-    } else {
-        cwd.trim()
-    });
+    let dir = resolve_git_dir(Some(&cwd));
     if !dir.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -1163,11 +1159,7 @@ pub async fn git_file_diff_handler(
         return desk::unauthorized_response();
     }
     let cwd = query.cwd.unwrap_or_else(|| ".".to_string());
-    let dir = PathBuf::from(if cwd.trim().is_empty() {
-        "."
-    } else {
-        cwd.trim()
-    });
+    let dir = resolve_git_dir(Some(&cwd));
     let rel = query.path.trim().to_string();
     let mut args = vec!["diff".to_string()];
     if query.staged.unwrap_or(false) {
@@ -1262,9 +1254,27 @@ pub async fn git_commit_handler(
     }
 }
 
+fn expand_tilde_dir(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return PathBuf::from(".");
+    }
+    if trimmed == "~" || trimmed.starts_with("~/") || trimmed.starts_with("~\\") {
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from);
+        if let Some(h) = home {
+            if trimmed == "~" {
+                return h;
+            }
+            return h.join(&trimmed[2..]);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
 fn resolve_git_dir(cwd: Option<&str>) -> PathBuf {
-    let raw = cwd.unwrap_or(".").trim();
-    PathBuf::from(if raw.is_empty() { "." } else { raw })
+    expand_tilde_dir(cwd.unwrap_or("."))
 }
 
 pub async fn git_branches_handler(

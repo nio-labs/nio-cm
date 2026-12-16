@@ -22,8 +22,7 @@ const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
 import PanePreviewDrawer, { type PreviewTarget } from './PanePreviewDrawer.vue'
 import DiffReviewModal from './DiffReviewModal.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Maximize01Icon, Minimize01Icon, Cancel01Icon, Robot01Icon, CommandLineIcon, FolderOpenIcon, MoreHorizontalIcon, ArrowDown01Icon, ArrowUp01Icon, ClipboardCopyIcon, ClipboardPasteIcon, CodeIcon } from '@hugeicons/core-free-icons'
+import { ArrowsPointingOutIcon, ArrowsPointingInIcon, XMarkIcon, CpuChipIcon, CommandLineIcon, FolderOpenIcon, EllipsisHorizontalIcon, ChevronDownIcon, ChevronUpIcon, ClipboardDocumentIcon, ClipboardIcon, CodeBracketIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps<{
   pane: TerminalPane
@@ -1378,8 +1377,8 @@ async function pasteLatestFromDeskClipboard() {
             :aria-expanded="showAgentMenu"
             class="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted/70 transition-colors min-w-0 max-w-full"
           >
-            <HugeiconsIcon :icon="Robot01Icon" v-if="settingsStore.isAgentCommand(pane.shell)" class="w-3.5 h-3.5 text-primary shrink-0" />
-            <HugeiconsIcon :icon="CommandLineIcon" v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <CpuChipIcon v-if="settingsStore.isAgentCommand(pane.shell)" class="w-3.5 h-3.5 text-primary shrink-0" />
+            <CommandLineIcon v-else class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span class="font-normal text-[11px] truncate text-foreground">{{ pane.title }}</span>
             <span
               v-if="paneStatus !== 'idle'"
@@ -1392,7 +1391,7 @@ async function pasteLatestFromDeskClipboard() {
               }"
               :title="`Status: ${paneStatus.replace('_', ' ')}`"
             ></span>
-            <HugeiconsIcon :icon="ArrowDown01Icon" class="w-3 h-3 text-muted-foreground shrink-0" />
+            <ChevronDownIcon class="w-3 h-3 text-muted-foreground shrink-0" />
           </button>
 
           <div
@@ -1419,6 +1418,13 @@ async function pasteLatestFromDeskClipboard() {
 
       <!-- Action buttons -->
       <div class="flex items-center gap-1 shrink-0">
+        <span
+          class="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] text-muted-foreground font-mono"
+          :title="`Desk: ${deskStore.deskLabel(activeDeskId)}`"
+        >
+          <span class="h-1.5 w-1.5 rounded-full" :class="ws.isConnected(activeDeskId).value ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+          <span>{{ deskStore.deskLabel(activeDeskId) }}</span>
+        </span>
         <button
           type="button"
           @click.stop="showBlocksView = !showBlocksView"
@@ -1440,7 +1446,7 @@ async function pasteLatestFromDeskClipboard() {
             :aria-expanded="showPaneMenu"
             class="h-5 w-5 text-muted-foreground hover:text-foreground"
           >
-            <HugeiconsIcon :icon="MoreHorizontalIcon" class="w-3.5 h-3.5" />
+            <EllipsisHorizontalIcon class="w-3.5 h-3.5" />
           </Button>
 
           <div
@@ -1454,7 +1460,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="openFolderPicker"
             >
-              <HugeiconsIcon :icon="FolderOpenIcon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <FolderOpenIcon class="h-3.5 w-3.5 text-muted-foreground" />
               Change folder
             </button>
             <button
@@ -1462,8 +1468,8 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="togglePaneZoom"
             >
-              <HugeiconsIcon :icon="Minimize01Icon" v-if="isZoomed" class="h-3.5 w-3.5 text-primary" />
-              <HugeiconsIcon :icon="Maximize01Icon" v-else class="h-3.5 w-3.5 text-muted-foreground" />
+              <ArrowsPointingInIcon v-if="isZoomed" class="h-3.5 w-3.5 text-primary" />
+              <ArrowsPointingOutIcon v-else class="h-3.5 w-3.5 text-muted-foreground" />
               {{ isZoomed ? 'Restore grid' : 'Fullscreen pane' }}
             </button>
             <button
@@ -1471,7 +1477,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="openShareModal"
             >
-              <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <ChevronUpIcon class="h-3.5 w-3.5 text-muted-foreground" />
               Share live link
             </button>
             <button
@@ -1479,7 +1485,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="sendContextToAgent"
             >
-              <HugeiconsIcon :icon="Robot01Icon" class="h-3.5 w-3.5 text-primary" />
+              <CpuChipIcon class="h-3.5 w-3.5 text-primary" />
               Send to Agent (Alt+S)
             </button>
             <button
@@ -1487,7 +1493,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="copySelectionToDeskClipboard"
             >
-              <HugeiconsIcon :icon="ClipboardCopyIcon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <ClipboardDocumentIcon class="h-3.5 w-3.5 text-muted-foreground" />
               Copy to Desk Clipboard
             </button>
             <button
@@ -1495,7 +1501,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="pasteLatestFromDeskClipboard"
             >
-              <HugeiconsIcon :icon="ClipboardPasteIcon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <ClipboardIcon class="h-3.5 w-3.5 text-muted-foreground" />
               Paste Desk Clipboard
             </button>
             <button
@@ -1503,7 +1509,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="showPaneMenu = false; gridStore.toggleLockPane(pane.id)"
             >
-              <HugeiconsIcon :icon="CommandLineIcon" class="h-3.5 w-3.5" :class="pane.locked ? 'text-amber-500' : 'text-muted-foreground'" />
+              <CommandLineIcon class="h-3.5 w-3.5" :class="pane.locked ? 'text-amber-500' : 'text-muted-foreground'" />
               {{ pane.locked ? 'Unlock Pane' : 'Lock / Pin Pane' }}
             </button>
             <button
@@ -1511,7 +1517,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="showPaneMenu = false; gridStore.toggleBroadcastPane(pane.id)"
             >
-              <HugeiconsIcon :icon="CommandLineIcon" class="h-3.5 w-3.5" :class="gridStore.broadcastPaneIds.includes(pane.id) ? 'text-amber-500' : 'text-muted-foreground'" />
+              <CommandLineIcon class="h-3.5 w-3.5" :class="gridStore.broadcastPaneIds.includes(pane.id) ? 'text-amber-500' : 'text-muted-foreground'" />
               {{ gridStore.broadcastPaneIds.includes(pane.id) ? 'Leave Broadcast Input' : 'Join Broadcast Input' }}
             </button>
             <button
@@ -1519,7 +1525,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="showPaneMenu = false; gridStore.duplicatePane(pane.id)"
             >
-              <HugeiconsIcon :icon="CodeIcon" class="h-3.5 w-3.5 text-muted-foreground" />
+              <CodeBracketIcon class="h-3.5 w-3.5 text-muted-foreground" />
               Duplicate Pane
             </button>
             <button
@@ -1527,7 +1533,7 @@ async function pasteLatestFromDeskClipboard() {
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="showPaneMenu = false; previewTarget = previewTarget ? null : { kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : windowLocationOrigin() }; nextTick(fitTerminalAndNotifyPty)"
             >
-              <HugeiconsIcon :icon="Maximize01Icon" class="h-3.5 w-3.5 text-primary" />
+              <ArrowsPointingOutIcon class="h-3.5 w-3.5 text-primary" />
               {{ previewTarget ? 'Close Preview Drawer' : 'Open Preview Drawer' }}
             </button>
           </div>
@@ -1553,7 +1559,7 @@ async function pasteLatestFromDeskClipboard() {
           :title="pane.locked ? 'Pane is locked — unlock to close' : 'Close pane (Alt+W)'"
           class="h-5 w-5 text-muted-foreground hover:text-destructive disabled:opacity-35"
         >
-          <HugeiconsIcon :icon="Cancel01Icon" class="w-3 h-3" />
+          <XMarkIcon class="w-3 h-3" />
         </Button>
       </div>
     </div>
@@ -1663,39 +1669,6 @@ async function pasteLatestFromDeskClipboard() {
       </div>
     </div>
 
-    <!-- Mobile Touch Keybar (< 768px) -->
-    <div
-      class="md:hidden flex items-center gap-1 px-1.5 py-1 border-t border-border/70 bg-muted/40 overflow-x-auto shrink-0 select-none"
-      @pointerdown.prevent
-    >
-      <button
-        v-for="k in mobileKeys"
-        :key="k.label"
-        type="button"
-        :title="k.title"
-        @click.stop="sendMobileKey(k.seq)"
-        class="px-2 py-1 rounded border border-border/70 bg-background text-[11px] font-mono text-foreground active:bg-primary/15 shrink-0"
-      >
-        {{ k.label }}
-      </button>
-      <button
-        type="button"
-        @click.stop="sendContextToAgent"
-        title="Send pane context to AI Agent"
-        class="ml-auto px-2 py-1 rounded border border-primary/40 bg-primary/10 text-primary text-[11px] font-medium shrink-0"
-      >
-        → AI
-      </button>
-      <button
-        type="button"
-        @click.stop="showBlocksView = !showBlocksView"
-        class="px-2 py-1 rounded border border-border/70 text-[11px] font-medium shrink-0"
-        :class="showBlocksView ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-muted-foreground'"
-      >
-        Blocks
-      </button>
-    </div>
-
       <PanePreviewDrawer
         v-if="previewTarget"
         :target="previewTarget"
@@ -1704,43 +1677,64 @@ async function pasteLatestFromDeskClipboard() {
       />
     </div>
 
-    <!-- Pane Footer -->
-    <div v-if="!isFooterCollapsed" class="h-6 shrink-0 border-t border-border bg-muted/60 px-2 flex items-center justify-between gap-2 text-[10px]">
-      <div class="flex min-w-0 flex-1 items-center gap-1.5">
-        <span class="shrink-0 text-muted-foreground">{{ settingsStore.isAgentCommand(pane.shell) ? 'Agent' : 'Shell' }}</span>
-        <Badge v-if="settingsStore.isAgentCommand(pane.shell)" variant="outline" class="h-3.5 shrink-0 border-primary/40 bg-primary/10 px-1 text-[9px] text-primary">
+    <!-- Slim Combined Pane Footer -->
+    <div v-if="!isFooterCollapsed" class="h-6 shrink-0 border-t border-border bg-muted/60 px-2 flex items-center justify-between gap-1.5 text-[10px] overflow-hidden">
+      <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <Badge v-if="settingsStore.isAgentCommand(pane.shell)" variant="outline" class="h-4 shrink-0 border-primary/40 bg-primary/10 px-1.5 text-[9px] text-primary">
           {{ settingsStore.agentLabelForCommand(pane.shell) }}
         </Badge>
+        <span v-else class="shrink-0 rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[9px] leading-none text-muted-foreground font-medium">
+          Shell
+        </span>
+
         <button
           type="button"
-          class="inline-flex h-4 min-w-0 items-center rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground font-mono truncate hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
+          class="inline-flex h-4 shrink-0 max-w-[110px] items-center rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground font-mono hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
           :title="`Change working directory: ${pane.cwd}`"
           @click.stop="openFolderPicker"
         >
-          <HugeiconsIcon :icon="FolderOpenIcon" class="mr-1 h-2.5 w-2.5 shrink-0" />
-          {{ pane.cwd }}
+          <FolderOpenIcon class="mr-1 h-2.5 w-2.5 shrink-0" />
+          <span class="truncate">{{ pane.cwd }}</span>
         </button>
 
+        <!-- Combined Actions Menu (Editor, Diff, Handoff) -->
         <div ref="continueMenuRoot" class="relative shrink-0">
           <button
             type="button"
             @click.stop="showContinueMenu = !showContinueMenu"
             @keydown.esc.stop="showContinueMenu = false"
-            title="Handoff & continue this session in another agent via NioAI Bridge"
+            title="Pane Actions: Editor, Git Diff, or Agent Handoff"
             :aria-expanded="showContinueMenu"
             class="inline-flex h-4 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
           >
-            <span>Handoff</span>
-            <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
+            <span>Actions</span>
+            <ChevronUpIcon class="h-2.5 w-2.5 shrink-0" />
           </button>
 
           <div
             v-if="showContinueMenu"
-            class="absolute bottom-full left-0 z-50 mb-1 min-w-36 rounded-md border border-border bg-card p-1 shadow-lg"
+            class="absolute bottom-full left-0 z-50 mb-1 min-w-44 rounded-md border border-border bg-card p-1 shadow-lg"
             @pointerdown.stop
             @click.stop
           >
-            <div class="px-2 py-1 text-[9px] font-medium text-muted-foreground border-b border-border/60 mb-0.5">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showContinueMenu = false; editorInitialFile = undefined; editorInitialLine = undefined; showCodeEditorModal = true"
+            >
+              <CodeBracketIcon class="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Open Code Editor</span>
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showContinueMenu = false; showDiffModal = true"
+            >
+              <CodeBracketIcon class="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Git Diff &amp; Hunks</span>
+            </button>
+            <div class="my-0.5 border-t border-border/60" />
+            <div class="px-2 py-1 text-[9px] font-medium text-muted-foreground">
               NioAI Bridge handoff
             </div>
             <button
@@ -1752,7 +1746,6 @@ async function pasteLatestFromDeskClipboard() {
             >
               <span class="truncate">{{ opt.label }}</span>
             </button>
-            <div class="my-0.5 border-t border-border/60" />
             <button
               type="button"
               class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] font-medium text-primary hover:bg-muted"
@@ -1787,25 +1780,6 @@ async function pasteLatestFromDeskClipboard() {
           </button>
         </span>
 
-        <button
-          type="button"
-          @click.stop="editorInitialFile = undefined; editorInitialLine = undefined; showCodeEditorModal = true"
-          title="Open Code Editor"
-          class="inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
-        >
-          <HugeiconsIcon :icon="CodeIcon" class="h-2.5 w-2.5 shrink-0" />
-          <span>Editor</span>
-        </button>
-
-        <button
-          type="button"
-          @click.stop="showDiffModal = true"
-          title="Review Git Diff &amp; Hunks"
-          class="inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/50 px-1.5 text-[9px] leading-none text-muted-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-foreground transition-colors"
-        >
-          <span>Diff</span>
-        </button>
-
         <div ref="deskMenuRoot" class="relative shrink-0">
           <button
             type="button"
@@ -1827,7 +1801,7 @@ async function pasteLatestFromDeskClipboard() {
             >
               {{ ws.latencyMs(activeDeskId).value }}ms
             </span>
-            <HugeiconsIcon :icon="ArrowUp01Icon" class="h-2.5 w-2.5 shrink-0" />
+            <ChevronUpIcon class="h-2.5 w-2.5 shrink-0" />
           </button>
 
           <div
@@ -1866,7 +1840,7 @@ async function pasteLatestFromDeskClipboard() {
         title="Collapse pane footer"
         @click.stop="isFooterCollapsed = true"
       >
-        <HugeiconsIcon :icon="ArrowDown01Icon" class="h-3 w-3" />
+        <ChevronDownIcon class="h-3 w-3" />
       </Button>
     </div>
     <div v-else class="h-4 shrink-0 flex items-center justify-end border-t border-border/70 bg-muted/50 px-1">
@@ -1877,12 +1851,12 @@ async function pasteLatestFromDeskClipboard() {
         title="Expand pane footer"
         @click.stop="isFooterCollapsed = false"
       >
-        <HugeiconsIcon :icon="ArrowUp01Icon" class="h-3 w-3" />
+        <ChevronUpIcon class="h-3 w-3" />
       </Button>
     </div>
 
     <AppModal v-if="showCwdModal" title="Change folder" description="Choose the working folder for this pane." @close="showCwdModal = false">
-      <template #icon><HugeiconsIcon :icon="FolderOpenIcon" class="w-4 h-4" /></template>
+      <template #icon><FolderOpenIcon class="w-4 h-4" /></template>
       <div class="space-y-4">
           <div class="space-y-3">
             <div class="flex items-center gap-2">
@@ -1916,7 +1890,7 @@ async function pasteLatestFromDeskClipboard() {
                 @click="selectDir(d)"
                 class="px-4 py-1.5 text-xs text-foreground hover:bg-secondary cursor-pointer flex items-center gap-2"
               >
-                <HugeiconsIcon :icon="FolderOpenIcon" class="w-3.5 h-3.5 text-muted-foreground" />
+                <FolderOpenIcon class="w-3.5 h-3.5 text-muted-foreground" />
                 <span :class="{'font-medium text-primary': d === '..'}">{{ d }}</span>
               </li>
             </ul>

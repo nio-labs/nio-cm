@@ -230,6 +230,54 @@
     th { color: var(--heading-fg); background: rgba(148, 163, 184, 0.08); font-weight: 600; }
     td { color: var(--muted); }
     tr:last-child td { border-bottom: none; }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .gallery-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .gallery-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+    }
+    .gallery-card img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: top;
+      display: block;
+      border-bottom: 1px solid var(--border);
+      background: #0b0f14;
+    }
+    .gallery-card .cap { padding: 14px 16px; }
+    .gallery-card h3 { margin: 0 0 4px; font-size: 0.95rem; color: var(--heading-fg); }
+    .gallery-card p { margin: 0; font-size: 0.84rem; color: var(--muted); }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(2, 6, 23, 0.86);
+      backdrop-filter: blur(6px);
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(1100px, 95vw);
+      max-height: 85vh;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
     .faq-item {
       background: var(--card);
       border: 1px solid var(--border);
@@ -263,6 +311,7 @@
         <span>NioCM</span>
       </a>
       <div class="nav-links">
+        <a href="#gallery">Gallery</a>
         <a href="#features">Features</a>
         <a href="#how-it-works">How It Works</a>
         <a href="#mobile">Mobile</a>
@@ -276,14 +325,14 @@
 
   <div class="wrap">
     <header class="hero">
-      <div class="pill">v0.9.0 · Pre-GA Release Candidate · Product Hunt Ready</div>
+      <div class="pill">v0.9.1 · Pre-GA Release Candidate · Product Hunt Ready</div>
       <h1>One Control Plane for All Your Machines &amp; AI Agents</h1>
       <p class="sub">
         A fast Rust + Vue 3 + Tauri v2 agentic command center for human-agent pair programming.
         Run up to 10 live panes, orchestrate Claude/Gemini/Codex/NioAI across Local, LAN, Tailscale, and Docker Desks, and ship faster with built-in Git, Search, Fleet Runner, and Prod Safety Guardrails.
       </p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/nio-labs/nio-cm/releases/latest">Download v0.9.0</a>
+        <a class="btn primary" href="https://github.com/nio-labs/nio-cm/releases/latest">Download v0.9.1</a>
         <a class="btn" href="https://github.com/nio-labs/nio-cm">Star on GitHub</a>
         <a class="btn" href="#install">NPX / CLI / Docker</a>
       </div>
@@ -302,6 +351,59 @@
       </div>
     </header>
   </div>
+
+  <section class="section" id="gallery">
+    <div class="wrap">
+      <h2>Product Gallery</h2>
+      <p class="section-sub">
+        Live screenshots of NioCM running on desktop and mobile — click any preview to inspect full size.
+      </p>
+      <div class="gallery-grid">
+        <div class="gallery-card" data-lightbox="./screenshots/workspace.png">
+          <img src="./screenshots/workspace.png" alt="Multi-pane Workspace, File Explorer, and Quick-Macro Bar" loading="lazy" />
+          <div class="cap">
+            <h3>Multi-Pane Workspace &amp; File Explorer</h3>
+            <p>AI agent + shell panes with File Explorer, layout presets, and pinned Quick-Macro bar.</p>
+          </div>
+        </div>
+        <div class="gallery-card" data-lightbox="./screenshots/command-palette.png">
+          <img src="./screenshots/command-palette.png" alt="Command Palette and @desk Router" loading="lazy" />
+          <div class="cap">
+            <h3>Command Palette &amp; <code>@desk</code> Router</h3>
+            <p>Press <code>Ctrl+K</code> to dispatch prompts or commands across Local and remote Desks.</p>
+          </div>
+        </div>
+        <div class="gallery-card" data-lightbox="./screenshots/fleet-runner.png">
+          <img src="./screenshots/fleet-runner.png" alt="Distributed Multi-Desk Fleet Runner" loading="lazy" />
+          <div class="cap">
+            <h3>Distributed Fleet Runner</h3>
+            <p>Shard Playwright, Vitest, Cargo, and load tests across multiple Desks simultaneously.</p>
+          </div>
+        </div>
+        <div class="gallery-card" data-lightbox="./screenshots/git-panel.png">
+          <img src="./screenshots/git-panel.png" alt="Interactive Git Stage, Diff, and Branch Compare" loading="lazy" />
+          <div class="cap">
+            <h3>Git Stage, Diff &amp; Branch Compare</h3>
+            <p>Inspect hunks, switch branches, draft commits, and copy PR summaries without leaving NioCM.</p>
+          </div>
+        </div>
+        <div class="gallery-card" data-lightbox="./screenshots/desk-inspector.png">
+          <img src="./screenshots/desk-inspector.png" alt="Desk Process, Port, and Live Log Inspector" loading="lazy" />
+          <div class="cap">
+            <h3>Desk Process, Port &amp; Log Inspector</h3>
+            <p>Discover listening TCP ports, tunnel or open them in 1 click, and tail workspace logs.</p>
+          </div>
+        </div>
+        <div class="gallery-card" data-lightbox="./screenshots/mobile-deck.png">
+          <img src="./screenshots/mobile-deck.png" alt="Mobile PWA Deck with Touch Keybar" loading="lazy" />
+          <div class="cap">
+            <h3>Mobile PWA Deck</h3>
+            <p>Supervise agents and run commands from your phone with a built-in touch keybar.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <section class="section section--alt" id="features">
     <div class="wrap">
@@ -503,6 +605,9 @@
     <a href="https://github.com/nio-labs/nio-cm">GitHub Repository</a> ·
     <a href="https://github.com/nio-labs/nio-cm/releases">Releases</a>
   </footer>
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <img id="lightboxImg" src="" alt="Screenshot preview" />
+  </div>
   <script>
     (function () {
       var key = 'niocm_docs_theme';
@@ -541,6 +646,21 @@
             copyBtn.textContent = 'Copied!';
             setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1600);
           });
+        });
+      }
+      var lb = document.getElementById('lightbox');
+      var lbImg = document.getElementById('lightboxImg');
+      document.querySelectorAll('[data-lightbox]').forEach(function (card) {
+        card.addEventListener('click', function () {
+          if (lb && lbImg) {
+            lbImg.src = card.getAttribute('data-lightbox') || '';
+            lb.classList.add('open');
+          }
+        });
+      });
+      if (lb) {
+        lb.addEventListener('click', function () {
+          lb.classList.remove('open');
         });
       }
     })();

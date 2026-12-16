@@ -8,8 +8,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon } from '@hugeicons/core-free-icons'
+import { CpuChipIcon } from '@heroicons/vue/24/outline'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -58,7 +57,7 @@ function addPrompt() {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="Robot01Icon" class="w-4 h-4" />
+      <CpuChipIcon class="w-4 h-4" />
     </template>
 
     <div class="space-y-4">

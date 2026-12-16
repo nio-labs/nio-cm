@@ -7,8 +7,7 @@ import { useWebSocket } from '../../composables/useWebSocket'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { CommandLineIcon } from '@hugeicons/core-free-icons'
+import { CommandLineIcon } from '@heroicons/vue/24/outline'
 
 export interface CommandBlock {
   id: string
@@ -133,7 +132,7 @@ async function askAiAboutBlock(block: CommandBlock) {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="CommandLineIcon" class="w-4 h-4" />
+      <CommandLineIcon class="w-4 h-4" />
     </template>
 
     <div class="max-h-[62vh] overflow-y-auto pr-1 space-y-2.5">

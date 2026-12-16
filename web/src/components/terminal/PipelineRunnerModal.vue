@@ -11,8 +11,7 @@ import {
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Add01Icon, Delete02Icon } from '@hugeicons/core-free-icons'
+import { PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -142,7 +141,7 @@ function handleDelete(id: string) {
             title="Delete pipeline"
             class="h-8 w-8 text-muted-foreground hover:text-destructive"
           >
-            <HugeiconsIcon :icon="Delete02Icon" class="w-3.5 h-3.5" />
+            <TrashIcon class="w-3.5 h-3.5" />
           </Button>
         </div>
 
@@ -155,7 +154,7 @@ function handleDelete(id: string) {
             :disabled="pipelineStore.isRunning"
             class="h-8 text-xs"
           >
-            <HugeiconsIcon :icon="Add01Icon" class="w-3.5 h-3.5 mr-1" />
+            <PlusIcon class="w-3.5 h-3.5 mr-1" />
             New Pipeline
           </Button>
 
@@ -236,7 +235,7 @@ function handleDelete(id: string) {
                 @click="removeDraftStep(idx)"
                 class="h-7 w-7 text-muted-foreground hover:text-destructive"
               >
-                <HugeiconsIcon :icon="Delete02Icon" class="w-3.5 h-3.5" />
+                <TrashIcon class="w-3.5 h-3.5" />
               </Button>
             </div>
 

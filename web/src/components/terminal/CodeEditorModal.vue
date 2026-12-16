@@ -7,8 +7,7 @@ import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemi
 import { languages } from '@codemirror/language-data'
 import { tags } from '@lezer/highlight'
 import { showMinimap } from '@replit/codemirror-minimap'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Cancel01Icon, CodeIcon, File02Icon, Folder01Icon, Settings01Icon } from '@hugeicons/core-free-icons'
+import { XMarkIcon, CodeBracketIcon, DocumentIcon, FolderIcon, Cog6ToothIcon } from '@heroicons/vue/24/outline'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { useWebSocket } from '../../composables/useWebSocket'
@@ -429,7 +428,7 @@ onUnmounted(() => {
     description="Browse folders and select a file to edit."
     @close="emit('close')"
   >
-    <template #icon><HugeiconsIcon :icon="CodeIcon" class="w-4 h-4" /></template>
+    <template #icon><CodeBracketIcon class="w-4 h-4" /></template>
     <div class="space-y-4">
       <div class="space-y-3">
         <div class="flex items-center gap-2">
@@ -468,7 +467,7 @@ onUnmounted(() => {
             @click="selectDir(d)"
             class="px-4 py-1.5 text-xs text-foreground hover:bg-secondary cursor-pointer flex items-center gap-2"
           >
-            <HugeiconsIcon :icon="Folder01Icon" class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <FolderIcon class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span :class="{ 'font-medium text-primary': d === '..' }" class="truncate">{{ d }}</span>
           </li>
           <li
@@ -477,7 +476,7 @@ onUnmounted(() => {
             @click="openFile(f)"
             class="px-4 py-1.5 text-xs text-foreground hover:bg-secondary cursor-pointer flex items-center gap-2"
           >
-            <HugeiconsIcon :icon="File02Icon" class="w-3.5 h-3.5 text-primary shrink-0" />
+            <DocumentIcon class="w-3.5 h-3.5 text-primary shrink-0" />
             <span class="truncate font-mono text-[11px]">{{ f }}</span>
           </li>
         </ul>
@@ -504,7 +503,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-muted/30 shrink-0">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <HugeiconsIcon :icon="CodeIcon" class="w-4 h-4" />
+              <CodeBracketIcon class="w-4 h-4" />
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
@@ -518,7 +517,7 @@ onUnmounted(() => {
 
           <div class="flex items-center gap-1.5 shrink-0">
             <Button variant="outline" size="sm" class="h-7 text-[11px] gap-1.5" @click="backToPicker">
-              <HugeiconsIcon :icon="File02Icon" class="w-3 h-3" />
+              <DocumentIcon class="w-3 h-3" />
               Files
             </Button>
 
@@ -541,7 +540,7 @@ onUnmounted(() => {
                 :aria-expanded="showConfigPopover"
                 @click.stop="showConfigPopover = !showConfigPopover"
               >
-                <HugeiconsIcon :icon="Settings01Icon" class="w-3.5 h-3.5" />
+                <Cog6ToothIcon class="w-3.5 h-3.5" />
               </Button>
 
               <div
@@ -594,7 +593,7 @@ onUnmounted(() => {
               {{ saving ? 'Saving…' : 'Save' }}
             </Button>
             <Button variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="emit('close')">
-              <HugeiconsIcon :icon="Cancel01Icon" class="w-3.5 h-3.5" />
+              <XMarkIcon class="w-3.5 h-3.5" />
             </Button>
           </div>
         </div>

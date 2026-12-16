@@ -218,7 +218,15 @@ pub async fn list_file_tree_handler(
         return desk::unauthorized_response();
     }
     let cwd_raw = query.cwd.as_deref().unwrap_or(".").trim();
-    let root = Path::new(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let root_buf = if cwd_raw == "~" {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+    } else {
+        PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw })
+    };
+    let root = root_buf.as_path();
     if !root.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -386,6 +394,7 @@ fn find_match_positions(
     out
 }
 
+#[allow(dead_code)]
 pub fn search_files_sync(
     root: &Path,
     query: &str,

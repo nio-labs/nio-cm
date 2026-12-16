@@ -1,6 +1,6 @@
 {
   "name": "niocm-web",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,8 +16,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@fontsource/google-sans-code": "^5.3.1",
-    "@hugeicons/core-free-icons": "^4.3.5",
-    "@hugeicons/vue": "^1.0.8",
+    "@heroicons/vue": "^2.2.0",
     "@lezer/highlight": "^1.2.5",
     "@replit/codemirror-minimap": "^0.5.2",
     "@vueuse/core": "^12.4.0",

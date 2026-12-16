@@ -66,13 +66,13 @@ function submitNewMacro() {
 </script>
 
 <template>
-  <div class="border-t border-border bg-card/85 px-3 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
-    <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">Macros</span>
+  <div class="hidden sm:flex border-t border-border bg-card/85 px-3 py-1 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] shrink-0">
+    <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-1 shrink-0">Macros</span>
 
     <div
       v-for="m in macroStore.macros"
       :key="m.id"
-      class="group inline-flex items-center rounded border border-border/70 bg-muted/30 hover:border-primary/50"
+      class="group inline-flex items-center rounded border border-border/70 bg-muted/30 hover:border-primary/50 shrink-0 whitespace-nowrap"
     >
       <button
         type="button"

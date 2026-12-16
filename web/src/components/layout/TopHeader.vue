@@ -41,8 +41,7 @@ const ProjectLauncherModal = defineAsyncComponent(() => import('../terminal/Proj
 const ShortcutsModal = defineAsyncComponent(() => import('../terminal/ShortcutsModal.vue'))
 const OnboardingModal = defineAsyncComponent(() => import('../terminal/OnboardingModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
+import { CpuChipIcon, PlusIcon, CommandLineIcon, Cog6ToothIcon, FolderOpenIcon, ClipboardDocumentListIcon, ArrowTopRightOnSquareIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
 const gridStore = useGridStore()
@@ -82,6 +81,8 @@ const showInspectorModal = ref(false)
 const showLauncherModal = ref(false)
 const showShortcutsModal = ref(false)
 const showOnboardingModal = ref(false)
+const showToolsMenu = ref(false)
+const showLayoutMenu = ref(false)
 const { matches: matchesKeybinding } = useKeybindings()
 
 function toggleFileExplorer() {
@@ -467,16 +468,16 @@ function saveEdit() {
         <span class="text-foreground font-normal text-sm tracking-tight">
           NioCM
         </span>
-        <Badge variant="outline" class="text-[9px] px-1.5 py-0 h-4 border-border font-normal bg-muted/40 text-muted-foreground">
+        <Badge variant="outline" class="hidden sm:inline-flex text-[9px] px-1.5 py-0 h-4 border-border font-normal bg-muted/40 text-muted-foreground whitespace-nowrap">
           Agentic Terminal
         </Badge>
       </div>
 
-      <div class="h-4 w-px bg-border mx-1"></div>
+      <div class="hidden sm:block h-4 w-px bg-border mx-1"></div>
 
       <!-- Current Session Name -->
-      <div class="workspace-name flex items-center gap-1.5 text-xs">
-        <HugeiconsIcon :icon="FolderOpenIcon" class="w-3.5 h-3.5 text-muted-foreground" />
+      <div class="workspace-name hidden sm:flex items-center gap-1.5 text-xs whitespace-nowrap">
+        <FolderOpenIcon class="w-3.5 h-3.5 text-muted-foreground" />
         <template v-if="!isEditingSession">
           <span 
             @dblclick="startEdit"
@@ -507,9 +508,9 @@ function saveEdit() {
         @click="gridStore.addAgentPane()"
         :disabled="gridStore.activePanes.length >= MAX_PANES"
         :title="`Spawn ${settingsStore.activeAgentLabel} Agent Pane (Alt+N)`"
-        class="h-7 text-xs gap-1.5 font-normal"
+        class="h-7 px-2 sm:px-2.5 text-xs gap-1 font-normal whitespace-nowrap shrink-0"
       >
-        <HugeiconsIcon :icon="Robot01Icon" class="w-3.5 h-3.5" />
+        <CpuChipIcon class="w-3.5 h-3.5" />
         <span>+ {{ settingsStore.activeAgentLabel }}</span>
       </Button>
 
@@ -520,255 +521,155 @@ function saveEdit() {
         @click="gridStore.addShellPane()"
         :disabled="gridStore.activePanes.length >= MAX_PANES"
         title="Spawn Shell Pane (Alt+Shift+N)"
-        class="h-7 text-xs gap-1 font-normal"
+        class="h-7 px-2 sm:px-2.5 text-xs gap-1 font-normal whitespace-nowrap shrink-0"
       >
-        <HugeiconsIcon :icon="Add01Icon" class="w-3.5 h-3.5" />
-        <span>Shell</span>
+        <PlusIcon class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline">Shell</span>
       </Button>
 
 
-      <!-- Auto-Dispatch Queue -->
+      <!-- Command Palette Pill -->
       <Button
-        variant="ghost"
+        variant="outline"
         size="sm"
-        @click="showQueueModal = !showQueueModal"
-        title="Auto-Dispatch Prompt Queue"
-        class="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+        @click="showCommandPalette = !showCommandPalette"
+        title="Command Palette & @desk Router (Ctrl+K)"
+        class="h-7 px-2.5 gap-2 text-[11px] font-normal text-muted-foreground hover:text-foreground hidden md:inline-flex whitespace-nowrap"
       >
-        <span>Queue</span>
-        <span
-          v-if="queueStore.queuedCount > 0"
-          class="rounded-full bg-primary px-1.5 py-0 text-[10px] font-medium text-primary-foreground tabular-nums"
+        <MagnifyingGlassIcon class="w-3 h-3 opacity-70" />
+        <span>Command Palette</span>
+        <kbd class="px-1.5 py-0.5 rounded bg-muted text-[9px] font-mono text-muted-foreground">Ctrl+K</kbd>
+      </Button>
+
+      <!-- Layout Presets Dropdown -->
+      <div class="relative shrink-0 hidden sm:block">
+        <Button
+          :variant="showLayoutMenu ? 'secondary' : 'ghost'"
+          size="sm"
+          @click.stop="showLayoutMenu = !showLayoutMenu; showToolsMenu = false"
+          title="Workspace Layout Presets"
+          class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground"
         >
-          {{ queueStore.queuedCount }}
-        </span>
-      </Button>
-
-      <!-- Nio Assemble -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showAssembleModal = !showAssembleModal"
-        title="Nio Assemble — Multi-Agent Orchestrator"
-        class="h-7 px-2 gap-1 text-[11px] text-primary hover:text-primary shrink-0"
-      >
-        <HugeiconsIcon :icon="Robot01Icon" class="w-3.5 h-3.5" />
-        <span class="hidden sm:inline">Assemble</span>
-      </Button>
-
-      <!-- Side-by-Side Agent Bake-Off -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showBakeoffModal = !showBakeoffModal"
-        title="Side-by-Side Agent Bake-Off"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Bake-Off</span>
-      </Button>
-
-      <!-- Instant Checkpoints -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showCheckpointsModal = !showCheckpointsModal"
-        title="Instant Agent Checkpoints & Rollback"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Checkpoints</span>
-      </Button>
-
-      <!-- Distributed Fleet Runner -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showFleetModal = !showFleetModal"
-        title="Distributed Fleet Runner (Multi-Desk Matrix)"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Fleet</span>
-      </Button>
-
-      <!-- Quick Layout Presets -->
-      <div class="hidden xl:flex items-center rounded border border-border/70 bg-muted/30 p-0.5 gap-0.5 shrink-0" title="Quick Workspace Layout Presets">
-        <button
-          v-for="preset in (['1+1', '1+2', '2x2', '3-col'] as const)"
-          :key="preset"
-          type="button"
-          @click="gridStore.applyQuickPreset(preset)"
-          class="px-1.5 py-0.5 rounded text-[10px] font-mono text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
+          <span>Layout</span>
+          <span class="text-[9px] opacity-70">▾</span>
+        </Button>
+        <div v-if="showLayoutMenu" class="fixed inset-0 z-40" @click="showLayoutMenu = false"></div>
+        <div
+          v-if="showLayoutMenu"
+          class="absolute right-0 top-full z-50 mt-1.5 w-44 rounded-xl border border-border bg-card p-1.5 shadow-2xl space-y-0.5 text-[11px]"
+          @click.stop
         >
-          {{ preset }}
-        </button>
+          <button
+            v-for="preset in (['1x1', '1+1', '1+2', '2x2', '3-col'] as const)"
+            :key="preset"
+            type="button"
+            class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted font-mono"
+            @click="showLayoutMenu = false; gridStore.applyQuickPreset(preset)"
+          >
+            <span>{{ preset }}</span>
+            <span class="text-[10px] font-sans text-muted-foreground">Preset</span>
+          </button>
+          <div class="my-1 border-t border-border/60"></div>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showLayoutMenu = false; showProfilesModal = true">
+            <span>Saved Profiles</span><span class="text-[10px] text-muted-foreground">Manage</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Workspace Files Explorer -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="toggleFileExplorer"
-        title="Toggle Workspace File Explorer"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Files</span>
-      </Button>
+      <!-- Tools Dropdown -->
+      <div class="relative shrink-0">
+        <Button
+          :variant="showToolsMenu ? 'secondary' : 'ghost'"
+          size="sm"
+          @click.stop="showToolsMenu = !showToolsMenu; showLayoutMenu = false"
+          title="More Workspace & Agent Tools"
+          class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          <span>Tools</span>
+          <span v-if="tunnelStore.activeCount > 0 || queueStore.queuedCount > 0 || gridStore.broadcastPaneIds.length > 0" class="h-1.5 w-1.5 rounded-full bg-primary"></span>
+          <span class="text-[9px] opacity-70">▾</span>
+        </Button>
 
-      <!-- Project Scripts & Compose Launcher -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showLauncherModal = !showLauncherModal"
-        title="Project Scripts & Docker Compose Launcher"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Scripts</span>
-      </Button>
-
-      <!-- Git Stage & Diff Panel -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showGitPanelModal = !showGitPanelModal"
-        title="Git Stage, Diff, Commit & Push"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Git</span>
-      </Button>
-
-      <!-- Desk Inspector -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showInspectorModal = !showInspectorModal"
-        title="Desk Process, Port & Live Log Inspector"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Inspect</span>
-      </Button>
-
-      <!-- Broadcast Input Toggle -->
-      <Button
-        :variant="gridStore.broadcastPaneIds.length > 0 ? 'default' : 'ghost'"
-        size="sm"
-        @click="gridStore.toggleBroadcastAll()"
-        title="Broadcast keystrokes across all active panes"
-        class="h-7 px-2 gap-1 text-[11px] shrink-0"
-      >
-        <span class="hidden md:inline">{{ gridStore.broadcastPaneIds.length > 0 ? `BC (${gridStore.broadcastPaneIds.length})` : 'Broadcast' }}</span>
-      </Button>
-
-      <!-- Quick-Macro Bar Toggle -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="toggleMacroBar"
-        title="Toggle Pinned Quick-Macro Bar"
-        class="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden xl:inline">Macros</span>
-      </Button>
-
-      <!-- Quick-Start Wizard -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showOnboardingModal = true"
-        title="Quick-Start & Desk Readiness Wizard"
-        class="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden xl:inline">Quick Start</span>
-      </Button>
+        <div
+          v-if="showToolsMenu"
+          class="fixed inset-0 z-40"
+          @click="showToolsMenu = false"
+        ></div>
+        <div
+          v-if="showToolsMenu"
+          class="absolute right-0 top-full z-50 mt-1.5 w-60 max-h-[75dvh] overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-2xl space-y-0.5 text-[11px]"
+          @click.stop
+        >
+          <div class="px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Workspace &amp; Git</div>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; toggleFileExplorer()">
+            <span>Workspace Files</span><span class="text-[10px] text-muted-foreground">Explorer</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showGlobalSearchModal = true">
+            <span>Global Code Search</span><span class="text-[10px] text-muted-foreground">Ctrl+Shift+F</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showGitPanelModal = true">
+            <span>Git Stage &amp; Diff</span><span class="text-[10px] text-muted-foreground">Branches</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showLauncherModal = true">
+            <span>Scripts &amp; Compose</span><span class="text-[10px] text-muted-foreground">Launch</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showInspectorModal = true">
+            <span>Process, Port &amp; Logs</span><span class="text-[10px] text-muted-foreground">Inspect</span>
+          </button>
+          <div class="my-1 border-t border-border/60"></div>
+          <div class="px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Agents &amp; Multi-Desk</div>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showAssembleModal = true">
+            <span>Nio Assemble</span><span class="text-[10px] text-primary">Orchestrate</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showFleetModal = true">
+            <span>Distributed Fleet Runner</span><span class="text-[10px] text-muted-foreground">Matrix</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showBakeoffModal = true">
+            <span>Agent Bake-Off</span><span class="text-[10px] text-muted-foreground">2-Up</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; gridStore.toggleBroadcastAll()">
+            <span>Broadcast Input</span><span class="text-[10px]" :class="gridStore.broadcastPaneIds.length ? 'text-amber-500 font-semibold' : 'text-muted-foreground'">{{ gridStore.broadcastPaneIds.length ? `ON (${gridStore.broadcastPaneIds.length})` : 'Off' }}</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; toggleMacroBar()">
+            <span>Pinned Quick-Macro Bar</span><span class="text-[10px] text-muted-foreground">Toggle</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showCheckpointsModal = true">
+            <span>Instant Checkpoints</span><span class="text-[10px] text-muted-foreground">Rollback</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showQueueModal = true">
+            <span>Prompt Queue</span><span class="text-[10px] text-muted-foreground">{{ queueStore.queuedCount }}</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showPipelinesModal = true">
+            <span>Agentic Pipelines</span><span class="text-[10px] text-muted-foreground">{{ pipelineStore.isRunning ? 'Running' : 'Chain' }}</span>
+          </button>
+          <div class="my-1 border-t border-border/60"></div>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showTunnelModal = true">
+            <span>Tunnel Manager</span><span class="text-[10px] text-muted-foreground">{{ tunnelStore.activeCount }}</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showClipboardModal = true">
+            <span>Cross-Desk Clipboard</span><span class="text-[10px] text-muted-foreground">Sync</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showAlertsModal = true">
+            <span>Alert Rules &amp; Webhooks</span><span class="text-[10px] text-muted-foreground">{{ alertStore.isAnyAlertEnabled ? 'On' : 'Off' }}</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showVoiceModal = true">
+            <span>Push-to-Talk Prompt</span><span class="text-[10px] text-muted-foreground">Ctrl+Space</span>
+          </button>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showOnboardingModal = true">
+            <span>Quick-Start &amp; Readiness</span><span class="text-[10px] text-primary">Wizard</span>
+          </button>
+        </div>
+      </div>
 
       <!-- Keyboard Shortcuts -->
       <Button
         variant="ghost"
-        size="sm"
+        size="icon"
         @click="showShortcutsModal = true"
         title="Keyboard Shortcuts & Keybindings (Ctrl+/)"
-        class="h-7 px-2 text-[11px] font-mono text-muted-foreground hover:text-foreground shrink-0"
+        class="h-7 w-7 text-xs font-mono text-muted-foreground hover:text-foreground shrink-0"
       >
         ?
-      </Button>
-
-      <!-- Push-to-Talk Prompt Bar -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showVoiceModal = !showVoiceModal"
-        title="Push-to-Talk Prompt Bar (Ctrl+Space)"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Voice</span>
-      </Button>
-
-      <!-- Agentic Pipeline Runner -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showPipelinesModal = !showPipelinesModal"
-        title="Agentic Pipeline Runner"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span
-          v-if="pipelineStore.isRunning"
-          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
-        />
-        <span class="hidden sm:inline">Pipelines</span>
-      </Button>
-
-      <!-- Agent Alert Rules -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showAlertsModal = !showAlertsModal"
-        title="Agent Alert Rules &amp; Webhooks"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span
-          class="inline-block h-1.5 w-1.5 rounded-full"
-          :class="alertStore.isAnyAlertEnabled ? 'bg-emerald-500' : 'bg-muted-foreground/40'"
-        />
-        <span class="hidden sm:inline">Alerts</span>
-      </Button>
-
-      <!-- Saved Layout Profiles -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showProfilesModal = !showProfilesModal"
-        title="Saved Desk Workspaces &amp; Layout Profiles"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <span class="hidden sm:inline">Layouts</span>
-      </Button>
-
-      <!-- Tunnel Manager -->
-      <Button
-        variant="ghost"
-        size="sm"
-        @click="showTunnelModal = !showTunnelModal"
-        title="Tunnel Manager &amp; Port Forwards"
-        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
-      >
-        <HugeiconsIcon :icon="LinkSquare01Icon" class="w-3.5 h-3.5" />
-        <span class="hidden sm:inline">Tunnels</span>
-        <span
-          v-if="tunnelStore.activeCount > 0"
-          class="rounded-full bg-emerald-500 px-1.5 py-0 text-[10px] font-medium text-white tabular-nums"
-        >
-          {{ tunnelStore.activeCount }}
-        </span>
-      </Button>
-
-      <!-- Cross-Desk Clipboard -->
-      <Button
-        variant="ghost"
-        size="icon"
-        @click="showClipboardModal = !showClipboardModal"
-        title="Cross-Desk Clipboard"
-        class="h-7 w-7 text-muted-foreground hover:text-foreground"
-      >
-        <HugeiconsIcon :icon="ClipboardListIcon" class="w-3.5 h-3.5" />
       </Button>
 
       <!-- Settings Dialog Button -->
@@ -777,26 +678,15 @@ function saveEdit() {
         size="icon"
         @click="showSettingsModal = !showSettingsModal; if (showSettingsModal) { loadDiscoveryConfig(); loadGpuHub() }"
         title="NioCM Settings"
-        class="h-7 w-7 text-muted-foreground hover:text-foreground"
+        class="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
       >
-        <HugeiconsIcon :icon="Settings01Icon" class="w-3.5 h-3.5" />
-      </Button>
-
-      <!-- Command Palette & Keyboard Shortcuts -->
-      <Button
-        variant="ghost"
-        size="icon"
-        @click="showCommandPalette = !showCommandPalette"
-        title="Command Palette &amp; Shortcuts (Ctrl+K / Cmd+K)"
-        class="h-7 w-7 text-muted-foreground hover:text-foreground"
-      >
-        <HugeiconsIcon :icon="KeyboardIcon" class="w-3.5 h-3.5" />
+        <Cog6ToothIcon class="w-3.5 h-3.5" />
       </Button>
 
     </div>
 
     <AppModal v-if="showSettingsModal" title="Settings" description="Make your workspace feel right." @close="showSettingsModal = false">
-      <template #icon><HugeiconsIcon :icon="Settings01Icon" class="w-4 h-4" /></template>
+      <template #icon><Cog6ToothIcon class="w-4 h-4" /></template>
           <div class="space-y-4">
             <!-- Tabs -->
             <div class="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-muted/60 p-1 text-[11px] no-scrollbar">

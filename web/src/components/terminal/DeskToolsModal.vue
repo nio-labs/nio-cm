@@ -6,8 +6,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import { HugeiconsIcon } from '@hugeicons/vue'
-import { FolderOpenIcon } from '@hugeicons/core-free-icons'
+import { FolderOpenIcon } from '@heroicons/vue/24/outline'
 
 const props = defineProps<{
   initialTab?: 'worktrees' | 'vault' | 'cron' | 'tools'
@@ -345,7 +344,7 @@ onMounted(() => {
     @close="emit('close')"
   >
     <template #icon>
-      <HugeiconsIcon :icon="FolderOpenIcon" class="w-4 h-4" />
+      <FolderOpenIcon class="w-4 h-4" />
     </template>
 
     <div class="space-y-4">

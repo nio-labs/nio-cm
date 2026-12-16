@@ -3,6 +3,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useDeskStore } from '../../stores/deskStore'
 import { useGridStore } from '../../stores/gridStore'
 import Button from '../ui/Button.vue'
+import {
+  DocumentPlusIcon,
+  FolderPlusIcon,
+  ArrowPathIcon,
+  XMarkIcon,
+  PencilIcon,
+  TrashIcon,
+} from '@heroicons/vue/24/outline'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -165,10 +173,39 @@ onMounted(() => {
         <div class="text-[10px] text-muted-foreground truncate">{{ deskStore.deskLabel(activeDeskId) }} · {{ activeCwd }}</div>
       </div>
       <div class="flex items-center gap-0.5 shrink-0">
-        <Button variant="ghost" size="sm" title="New File" @click="createMode = createMode === 'file' ? null : 'file'; newPath = ''">+F</Button>
-        <Button variant="ghost" size="sm" title="New Folder" @click="createMode = createMode === 'dir' ? null : 'dir'; newPath = ''">+D</Button>
-        <Button variant="ghost" size="sm" title="Refresh" :disabled="loading" @click="loadTree">↻</Button>
-        <Button variant="ghost" size="sm" title="Close Explorer" @click="emit('close')">✕</Button>
+        <button
+          type="button"
+          title="New File"
+          @click="createMode = createMode === 'file' ? null : 'file'; newPath = ''"
+          class="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <DocumentPlusIcon class="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          title="New Folder"
+          @click="createMode = createMode === 'dir' ? null : 'dir'; newPath = ''"
+          class="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <FolderPlusIcon class="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          title="Refresh"
+          :disabled="loading"
+          @click="loadTree"
+          class="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+        >
+          <ArrowPathIcon class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" />
+        </button>
+        <button
+          type="button"
+          title="Close Explorer"
+          @click="emit('close')"
+          class="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <XMarkIcon class="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
 
@@ -223,20 +260,20 @@ onMounted(() => {
           <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 shrink-0">
             <button
               type="button"
-              class="px-1 text-[10px] text-muted-foreground hover:text-foreground"
+              class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
               title="Rename"
               @click.stop="startRename(f)"
             >
-              ✎
+              <PencilIcon class="w-3 h-3" />
             </button>
             <button
               v-if="confirmDeletePath !== f"
               type="button"
-              class="px-1 text-[10px] text-muted-foreground hover:text-destructive"
+              class="p-1 rounded hover:bg-muted text-muted-foreground hover:text-destructive"
               title="Delete"
               @click.stop="confirmDeletePath = f"
             >
-              🗑
+              <TrashIcon class="w-3 h-3" />
             </button>
             <button
               v-else
