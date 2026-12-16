@@ -1,4 +1,4 @@
-use crate::{desk, vault};
+use crate::{alerts, desk, vault};
 use axum::{
     extract::{Path, Query},
     http::{HeaderMap, StatusCode},
@@ -728,6 +728,38 @@ pub async fn save_run_handler(
         }
     }
     save_runs(&runs);
+    let any_active = clean_run
+        .targets
+        .iter()
+        .any(|t| matches!(t.status.as_str(), "pending" | "syncing" | "running"));
+    if !any_active {
+        let failed_desks: Vec<String> = clean_run
+            .targets
+            .iter()
+            .filter(|t| t.status == "failed" || t.status == "timed_out")
+            .map(|t| format!("{} ({})", t.desk_name, t.status))
+            .collect();
+        if !failed_desks.is_empty() {
+            let alert_cfg = alerts::load_alert_config();
+            if alert_cfg.webhook_enabled && !alert_cfg.webhook_url.trim().is_empty() {
+                let title = format!("Fleet Matrix Failed: {}", clean_run.command);
+                let msg = format!("Failed Desks: {}", failed_desks.join(", "));
+                let desk_list = failed_desks.join(", ");
+                tokio::spawn(async move {
+                    let _ = alerts::send_webhook(
+                        &alert_cfg.webhook_url,
+                        &alert_cfg.webhook_format,
+                        "fleet_failed",
+                        &title,
+                        &msg,
+                        "Fleet Runner",
+                        &desk_list,
+                    )
+                    .await;
+                });
+            }
+        }
+    }
     Json(json!({ "ok": true, "run": clean_run })).into_response()
 }
 

@@ -237,4 +237,88 @@ describe('useFleetStore', () => {
     const pruned = await fleet.pruneRetention(20, 7)
     expect(pruned?.pruned_runs).toBe(2)
   })
+
+  it('auto-parses collected report artifacts and schedules nightly cron jobs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/fleet/artifacts/collect')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              files: [
+                {
+                  run_id: 'r-rep',
+                  desk_id: 'local',
+                  rel_path: 'playwright-report/results.json',
+                  kind: 'report',
+                  size_bytes: 50,
+                  sha256: 'b'.repeat(64),
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/fleet/artifacts/download')) {
+          return new Response('{"suites":[]}', { status: 200 })
+        }
+        if (url.includes('/api/fleet/report/parse')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              summary: {
+                passed: 4,
+                failed: 1,
+                flaky: 1,
+                skipped: 0,
+                total: 6,
+                failures: [{ name: 'auth > login', message: 'timeout', duration_ms: 500, tag: 'flaky' }],
+              },
+            }),
+            { status: 200 }
+          )
+        }
+        if (url.includes('/api/cron')) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      })
+    )
+
+    const fleet = useFleetStore()
+    await fleet.collectArtifacts({
+      id: 'r-rep',
+      preset: 'playwright',
+      mode: 'matrix',
+      cwd: '.',
+      command: 'npx playwright test',
+      setup_cmd: '',
+      teardown_cmd: '',
+      use_worktree: false,
+      warm_runner: false,
+      sync_patch: false,
+      timeout_secs: 60,
+      created_at_ms: Date.now(),
+      targets: [
+        {
+          desk_id: 'local',
+          desk_name: 'local',
+          job_id: 'j1',
+          command: 'npx playwright test',
+          effective_cwd: '.',
+          status: 'failed',
+          exit_code: 1,
+          duration_ms: 100,
+          output_tail: '',
+        },
+      ],
+    })
+    expect(fleet.reportsByRun['r-rep']?.passed).toBe(4)
+    expect(fleet.reportsByRun['r-rep']?.failures[0]?.tag).toBe('flaky')
+
+    const scheduled = await fleet.scheduleNightlyCron('npx playwright test', '.', 'playwright')
+    expect(scheduled).toBe(true)
+  })
 })

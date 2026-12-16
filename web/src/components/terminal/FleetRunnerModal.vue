@@ -111,6 +111,16 @@ const activeScreenshots = computed(() =>
 const activeMetrics = computed(() =>
   activeRun.value ? fleetStore.metricsByRun[activeRun.value.id] || null : null
 )
+const activeReport = computed(() =>
+  activeRun.value ? fleetStore.reportsByRun[activeRun.value.id] || null : null
+)
+const cronStatus = ref('')
+
+async function handleScheduleNightly() {
+  cronStatus.value = ''
+  const ok = await fleetStore.scheduleNightlyCron(command.value, cwd.value, preset.value)
+  cronStatus.value = ok ? 'Scheduled nightly at 02:00 (0 2 * * *)' : 'Failed to schedule cron job'
+}
 
 function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'passed') return 'default'
@@ -419,6 +429,36 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
           </div>
         </div>
 
+        <!-- Parsed Test Report Summary & Failure Tags -->
+        <div
+          v-if="activeReport"
+          class="space-y-1.5 rounded border border-border bg-background p-2 text-[11px]"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-foreground">Parsed Report:</span>
+            <Badge variant="default" class="text-[10px]">{{ activeReport.passed }} passed</Badge>
+            <Badge v-if="activeReport.failed" variant="destructive" class="text-[10px]">
+              {{ activeReport.failed }} failed
+            </Badge>
+            <Badge v-if="activeReport.flaky" variant="secondary" class="text-[10px]">
+              {{ activeReport.flaky }} flaky
+            </Badge>
+            <Badge v-if="activeReport.skipped" variant="outline" class="text-[10px]">
+              {{ activeReport.skipped }} skipped
+            </Badge>
+          </div>
+          <div v-if="activeReport.failures.length" class="max-h-28 overflow-y-auto space-y-1 pt-1">
+            <div
+              v-for="(f, idx) in activeReport.failures"
+              :key="`${f.name}-${idx}`"
+              class="flex items-center justify-between gap-2 rounded bg-muted/30 px-2 py-1 text-[10px]"
+            >
+              <span class="truncate font-mono text-foreground">{{ f.name }}</span>
+              <Badge variant="outline" class="text-[9px] shrink-0 uppercase">{{ f.tag }}</Badge>
+            </div>
+          </div>
+        </div>
+
         <!-- Collected Artifacts & Cross-OS Screenshots -->
         <div v-if="activeArtifacts.length" class="space-y-1.5 pt-1 border-t border-border/60">
           <div class="text-[11px] font-medium text-foreground">
@@ -462,9 +502,15 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
     </div>
 
     <template #footer>
-      <Button variant="ghost" size="sm" @click="fleetStore.pruneRetention(50, 7)">
-        Prune Old Runs
-      </Button>
+      <div class="flex flex-wrap items-center gap-2 mr-auto">
+        <Button variant="ghost" size="sm" @click="fleetStore.pruneRetention(50, 7)">
+          Prune Old Runs
+        </Button>
+        <Button variant="outline" size="sm" :disabled="!command.trim()" @click="handleScheduleNightly">
+          Schedule Nightly (02:00)
+        </Button>
+        <span v-if="cronStatus" class="text-[11px] text-emerald-500">{{ cronStatus }}</span>
+      </div>
       <Button variant="ghost" size="sm" @click="emit('close')">Close</Button>
       <Button
         variant="default"

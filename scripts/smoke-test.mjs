@@ -20,14 +20,17 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures++;
 };
 
-function fetchHttp(path) {
+function fetchHttp(path, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.get(`http://127.0.0.1:${TEST_PORT}${path}`, (res) => {
-      let data = '';
-      res.on('data', (chunk) => data += chunk);
-      res.on('end', () => resolve({ status: res.statusCode, body: data, headers: res.headers }));
-      res.on('error', reject);
-    }).on('error', reject);
+    const req = http.get(
+      { hostname: '127.0.0.1', port: TEST_PORT, path, headers },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => data += chunk);
+        res.on('end', () => resolve({ status: res.statusCode, body: data, headers: res.headers }));
+        res.on('error', reject);
+      }
+    ).on('error', reject);
     req.setTimeout(1000, () => req.destroy(new Error(`Request timed out: ${path}`)));
   });
 }
@@ -49,9 +52,10 @@ async function runTests() {
 
   // Test 2: Server startup & HTTP endpoints
   console.log(`[smoke-test] Launching daemon on port ${TEST_PORT}...`);
-  const server = spawn(BIN, ['--port', String(TEST_PORT), '--host', '127.0.0.1'], {
+  const SMOKE_TOKEN = 'niocm_ci_smoke_tok';
+  const server = spawn(BIN, ['--port', String(TEST_PORT), '--host', '127.0.0.1', '--token', SMOKE_TOKEN], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: String(TEST_PORT), HOST: '127.0.0.1' },
+    env: { ...process.env, PORT: String(TEST_PORT), HOST: '127.0.0.1', NIOCM_TOKEN: SMOKE_TOKEN },
   });
 
   // Register completion immediately, including exits during startup.
@@ -97,6 +101,15 @@ async function runTests() {
       const root = await fetchHttp('/');
       check('/ root UI status is 200', root.status === 200);
       check('/ root serves HTML', (root.headers['content-type'] || '').includes('text/html') || root.body.includes('<!DOCTYPE html>') || root.body.includes('NioCM'));
+
+      // Test 5: Auth enforcement & live 0.7.x-0.8.0 API endpoints
+      const authHeaders = { Authorization: `Bearer ${SMOKE_TOKEN}` };
+      for (const apiPath of ['/api/fleet/probe', '/api/fleet/runs', '/api/apps/config', '/api/agents/status', '/api/gpu/info']) {
+        const unauth = await fetchHttp(apiPath);
+        check(`GET ${apiPath} rejects unauthenticated (401)`, unauth.status === 401, `got=${unauth.status}`);
+        const authed = await fetchHttp(apiPath, authHeaders);
+        check(`GET ${apiPath} succeeds with Bearer token (200)`, authed.status === 200, `got=${authed.status}`);
+      }
     }
 
   } finally {

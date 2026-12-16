@@ -12,6 +12,7 @@ interface DeskConnection {
   eventListeners: Map<string, Set<(payload: any) => void>>
   reconnectTimer: ReturnType<typeof setTimeout> | null
   pingTimer: ReturnType<typeof setInterval> | null
+  consecutiveFailures: number
 }
 
 const pool = new Map<string, DeskConnection>()
@@ -29,6 +30,7 @@ function getOrCreateConn(deskId = 'local'): DeskConnection {
       eventListeners: new Map(),
       reconnectTimer: null,
       pingTimer: null,
+      consecutiveFailures: 0,
     }
     pool.set(deskId, conn)
   }
@@ -75,6 +77,7 @@ function connectDesk(deskId = 'local') {
     socket.onopen = () => {
       conn.connected.value = true
       conn.connecting.value = false
+      conn.consecutiveFailures = 0
       console.log(`[NioCM] Desk '${deskId}' WebSocket connected`)
       void measureDeskLatency(deskId)
       if (conn.pingTimer) clearInterval(conn.pingTimer)
@@ -125,9 +128,16 @@ function connectDesk(deskId = 'local') {
         clearInterval(conn.pingTimer)
         conn.pingTimer = null
       }
-      const deskExists = deskId === 'local' || useDeskStore().hasRemoteDesk(deskId)
+      const deskStore = useDeskStore()
+      const deskExists = deskId === 'local' || deskStore.hasRemoteDesk(deskId)
       if (!deskExists) return
-      console.warn(`[NioCM] Desk '${deskId}' disconnected. Reconnecting in 2000ms...`)
+      conn.consecutiveFailures += 1
+      if (conn.consecutiveFailures >= 2 && deskStore.failoverToRelay(deskId)) {
+        conn.consecutiveFailures = 0
+        console.warn(`[NioCM] Desk '${deskId}' failing over to Relay URL...`)
+      } else {
+        console.warn(`[NioCM] Desk '${deskId}' disconnected. Reconnecting in 2000ms...`)
+      }
       conn.reconnectTimer = setTimeout(() => connectDesk(deskId), 2000)
     }
 

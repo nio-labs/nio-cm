@@ -30,6 +30,22 @@ export interface AggregateMetricsSummary {
   total_tok_s: number
 }
 
+export interface ParsedTestFailure {
+  name: string
+  message: string
+  duration_ms: number
+  tag: 'flaky' | 'os_specific' | 'new_regression' | string
+}
+
+export interface ParsedReportSummary {
+  passed: number
+  failed: number
+  flaky: number
+  skipped: number
+  total: number
+  failures: ParsedTestFailure[]
+}
+
 export interface FleetProbeResult {
   ok: boolean
   os?: string
@@ -101,6 +117,7 @@ export const useFleetStore = defineStore('fleet', () => {
   const probes = ref<Record<string, FleetProbeResult>>({})
   const artifactsByRun = ref<Record<string, FleetArtifactEntry[]>>({})
   const metricsByRun = ref<Record<string, AggregateMetricsSummary>>({})
+  const reportsByRun = ref<Record<string, ParsedReportSummary>>({})
   const loadingRuns = ref(false)
   const probing = ref(false)
   const running = ref(false)
@@ -378,9 +395,76 @@ export const useFleetStore = defineStore('fleet', () => {
         })
       )
       artifactsByRun.value[run.id] = collected
+      await parseCollectedReports(run, collected)
       return collected
     } finally {
       collectingArtifacts.value = false
+    }
+  }
+
+  async function parseCollectedReports(run: FleetRunRecord, artifacts: FleetArtifactEntry[]) {
+    const reports = artifacts.filter((a) => a.kind === 'report')
+    if (!reports.length) return
+    const merged: ParsedReportSummary = {
+      passed: 0,
+      failed: 0,
+      flaky: 0,
+      skipped: 0,
+      total: 0,
+      failures: [],
+    }
+    for (const rep of reports) {
+      try {
+        const dlRes = await fetch(
+          deskStore.deskHttpUrl(
+            rep.desk_id,
+            `/api/fleet/artifacts/download?run_id=${encodeURIComponent(rep.run_id)}&desk_id=${encodeURIComponent(rep.desk_id)}&path=${encodeURIComponent(rep.rel_path)}`
+          )
+        )
+        if (!dlRes.ok) continue
+        const raw = await dlRes.text()
+        const format = rep.rel_path.toLowerCase().endsWith('.json') ? 'playwright' : 'junit'
+        const os = deskStore.desks.find((d) => d.id === rep.desk_id)?.os || ''
+        const parseRes = await fetch(deskStore.deskHttpUrl('local', '/api/fleet/report/parse'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ format, raw, os }),
+        })
+        const data = await parseRes.json()
+        if (data?.ok && data.summary) {
+          merged.passed += data.summary.passed || 0
+          merged.failed += data.summary.failed || 0
+          merged.flaky += data.summary.flaky || 0
+          merged.skipped += data.summary.skipped || 0
+          merged.total += data.summary.total || 0
+          if (Array.isArray(data.summary.failures)) {
+            merged.failures.push(...data.summary.failures)
+          }
+        }
+      } catch {}
+    }
+    if (merged.total > 0) {
+      reportsByRun.value[run.id] = merged
+    }
+  }
+
+  async function scheduleNightlyCron(command: string, cwd: string, preset: string): Promise<boolean> {
+    try {
+      const res = await fetch(deskStore.deskHttpUrl('local', '/api/cron'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `Fleet Nightly (${preset})`,
+          schedule: '0 2 * * *',
+          command,
+          cwd: cwd || '.',
+          enabled: true,
+        }),
+      })
+      const data = await res.json()
+      return Boolean(res.ok && data?.ok)
+    } catch {
+      return false
     }
   }
 
@@ -444,6 +528,7 @@ export const useFleetStore = defineStore('fleet', () => {
     probes,
     artifactsByRun,
     metricsByRun,
+    reportsByRun,
     loadingRuns,
     probing,
     running,
@@ -456,6 +541,7 @@ export const useFleetStore = defineStore('fleet', () => {
     collectArtifacts,
     aggregateRunMetrics,
     pruneRetention,
+    scheduleNightlyCron,
     abortRun,
   }
 })
