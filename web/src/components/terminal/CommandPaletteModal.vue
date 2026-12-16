@@ -743,7 +743,7 @@ onMounted(async () => {
           v-model="search"
           type="text"
           placeholder="Type @desk or #intent, or search panes, shortcuts, actions…"
-          class="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+          class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
         />
         <kbd class="px-1.5 py-0.5 rounded bg-muted text-[10px] text-muted-foreground">Esc</kbd>
       </div>

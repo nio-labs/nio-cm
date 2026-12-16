@@ -21,7 +21,9 @@ const gridStore = useGridStore()
 
 const loading = ref(false)
 const checks = ref<DoctorCheck[]>([])
-const agents = ref<Array<{ name: string; installed: boolean; ready?: boolean }>>([])
+const agents = ref<
+  Array<{ id?: string; label?: string; name?: string; installed: boolean; ready?: boolean; status?: string }>
+>([])
 
 async function runReadiness() {
   loading.value = true
@@ -115,11 +117,12 @@ onMounted(() => {
         <div v-if="agents.length" class="flex flex-wrap gap-1.5">
           <Badge
             v-for="ag in agents"
-            :key="ag.name"
-            :variant="ag.installed ? 'default' : 'outline'"
+            :key="ag.id || ag.label || ag.name"
+            :variant="ag.ready ? 'default' : 'outline'"
             class="text-[10px]"
           >
-            {{ ag.name }}: {{ ag.installed ? 'Ready' : 'Not installed' }}
+            {{ ag.label || ag.name || ag.id }}:
+            {{ ag.ready ? 'Ready' : ag.installed ? 'Needs Auth' : 'Not installed' }}
           </Badge>
         </div>
 

@@ -1156,7 +1156,13 @@ onMounted(async () => {
       focusIfActive()
     } catch (e) {
       isStarting.value = false
-      term?.write(`\r\n\x1b[31mFailed to spawn PTY: ${e}\x1b[0m\r\n`)
+      const isAgent = settingsStore.isAgentCommand(props.pane.shell)
+      term?.write(`\r\n\x1b[31mFailed to spawn ${isAgent ? 'agent' : 'shell'} (${props.pane.shell}): ${e}\x1b[0m\r\n`)
+      if (isAgent) {
+        term?.write(
+          `\x1b[33mTip: Install '${props.pane.shell}' on this Desk, or switch agent/shell from the pane footer or Settings.\x1b[0m\r\n`
+        )
+      }
     }
   }
 
