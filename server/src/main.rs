@@ -1,5 +1,6 @@
 mod agents;
 mod alerts;
+mod apps;
 mod assemble;
 mod bakeoff;
 mod checkpoints;
@@ -376,6 +377,14 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route("/api/relay/status", get(desk::relay_status_handler))
         .route("/api/relay/toggle", post(desk::relay_toggle_handler))
         .route(
+            "/api/apps/config",
+            get(apps::get_config_handler).post(apps::set_config_handler),
+        )
+        .route("/api/apps/installed", get(apps::list_installed_handler))
+        .route("/api/apps/windows", get(apps::list_windows_handler))
+        .route("/api/apps/launch", post(apps::launch_app_handler))
+        .route("/api/apps/control", post(apps::control_window_handler))
+        .route(
             "/api/toolpacks",
             get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
         )
@@ -728,6 +737,7 @@ mod tests {
             "/api/fleet/artifacts/list",
             "/api/fleet/circuit",
             "/api/relay/status",
+            "/api/apps/config",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

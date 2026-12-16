@@ -9,6 +9,7 @@ import { useQueueStore } from '../../stores/queueStore'
 import { useTunnelStore } from '../../stores/tunnelStore'
 import { useAlertStore } from '../../stores/alertStore'
 import { usePipelineStore } from '../../stores/pipelineStore'
+import { useAppsStore } from '../../stores/appsStore'
 import { usePwa } from '../../composables/usePwa'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
@@ -31,6 +32,7 @@ const BakeoffModal = defineAsyncComponent(() => import('../terminal/BakeoffModal
 const CheckpointsModal = defineAsyncComponent(() => import('../terminal/CheckpointsModal.vue'))
 const VoicePromptModal = defineAsyncComponent(() => import('../terminal/VoicePromptModal.vue'))
 const FleetRunnerModal = defineAsyncComponent(() => import('../terminal/FleetRunnerModal.vue'))
+const AppsPickerModal = defineAsyncComponent(() => import('../terminal/AppsPickerModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -43,6 +45,7 @@ const queueStore = useQueueStore()
 const tunnelStore = useTunnelStore()
 const alertStore = useAlertStore()
 const pipelineStore = usePipelineStore()
+const appsStore = useAppsStore()
 const { canInstall, isInstalled, needRefresh, installError, install, reviewUpdate } = usePwa()
 
 const isEditingSession = ref(false)
@@ -65,6 +68,11 @@ const showBakeoffModal = ref(false)
 const showCheckpointsModal = ref(false)
 const showVoiceModal = ref(false)
 const showFleetModal = ref(false)
+const showAppsModal = ref(false)
+const appsInitialDeskId = ref('')
+const appsInitialQuery = ref('')
+const appAllowlistInput = ref('')
+const appConfigStatus = ref('')
 const handoffDraft = ref<HandoffDraft | null>(null)
 const showToolsModal = ref(false)
 const toolsInitialTab = ref<'worktrees' | 'vault' | 'cron'>('worktrees')
@@ -203,6 +211,27 @@ async function loadDiscoveryConfig() {
       deskDisplayName.value = data.config.display_name || ''
     }
   } catch (_) {}
+  await appsStore.loadConfig('local')
+  appAllowlistInput.value = appsStore.config.allowed_apps.join(', ')
+}
+
+async function saveAppStreamPolicy() {
+  appConfigStatus.value = ''
+  const allowed_apps = appAllowlistInput.value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const ok = await appsStore.saveConfig({
+    ...appsStore.config,
+    allowed_apps,
+  })
+  appConfigStatus.value = ok ? 'Saved app sharing policy.' : appsStore.error || 'Save failed'
+}
+
+function handleOpenApps(payload?: { deskId?: string; query?: string }) {
+  appsInitialDeskId.value = payload?.deskId || 'local'
+  appsInitialQuery.value = payload?.query || ''
+  showAppsModal.value = true
 }
 
 async function toggleDeskDiscoverable(enabled: boolean) {
@@ -849,6 +878,40 @@ function saveEdit() {
                 <Button variant="outline" size="sm" @click="showSettingsModal = false; showMemoryModal = true">Open Desk Memory Recall</Button>
               </div>
 
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium text-foreground">Share Desk Apps (App Streaming Policy)</p>
+                    <p class="text-[11px] text-muted-foreground">Allow authorized remote Desks to list, launch, or control GUI windows on this machine (disabled by default).</p>
+                  </div>
+                  <Button variant="outline" size="sm" @click="showSettingsModal = false; handleOpenApps()">Open Apps</Button>
+                </div>
+                <div class="flex flex-wrap gap-4 text-[11px]">
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input v-model="appsStore.config.enabled" type="checkbox" class="accent-primary" @change="saveAppStreamPolicy" />
+                    <span>Enable App Sharing</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input v-model="appsStore.config.allow_launch" type="checkbox" class="accent-primary" @change="saveAppStreamPolicy" />
+                    <span>Allow App Launch</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input v-model="appsStore.config.allow_input" type="checkbox" class="accent-primary" @change="saveAppStreamPolicy" />
+                    <span>Allow Input Control</span>
+                  </label>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model="appAllowlistInput"
+                    type="text"
+                    placeholder="Optional allowlist (e.g. code, chrome, xcode) — empty = all apps"
+                    class="flex-1 h-8 px-2.5 rounded-md border border-border bg-background text-[11px] font-mono outline-none focus:border-primary"
+                  />
+                  <Button variant="outline" size="sm" @click="saveAppStreamPolicy">Save Policy</Button>
+                </div>
+                <div v-if="appConfigStatus" class="text-[11px] text-emerald-500">{{ appConfigStatus }}</div>
+              </div>
+
               <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
                 <p class="font-medium text-foreground">Shared Desk Storage (Storage Hub &amp; WebDAV)</p>
                 <p class="text-[11px] text-muted-foreground">Designate a Desk with large disk capacity as the Storage Hub, browse/upload files, or copy its WebDAV mount URL.</p>
@@ -1080,6 +1143,7 @@ function saveEdit() {
       @openCheckpoints="showCheckpointsModal = true"
       @openVoice="showVoiceModal = true"
       @openFleet="showFleetModal = true"
+      @openApps="handleOpenApps"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1101,6 +1165,12 @@ function saveEdit() {
     <CheckpointsModal v-if="showCheckpointsModal" @close="showCheckpointsModal = false" />
     <VoicePromptModal v-if="showVoiceModal" @close="showVoiceModal = false" />
     <FleetRunnerModal v-if="showFleetModal" @close="showFleetModal = false" />
+    <AppsPickerModal
+      v-if="showAppsModal"
+      :initialDeskId="appsInitialDeskId"
+      :initialQuery="appsInitialQuery"
+      @close="showAppsModal = false"
+    />
   </header>
 </template>
 

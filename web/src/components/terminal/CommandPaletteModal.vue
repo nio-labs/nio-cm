@@ -35,6 +35,7 @@ const emit = defineEmits<{
   (e: 'openAssemble'): void
   (e: 'openBakeoff'): void
   (e: 'openFleet'): void
+  (e: 'openApps', payload?: { deskId?: string; query?: string }): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
   (e: 'openSettings'): void
@@ -243,6 +244,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Distributed Fleet Runner',
       subtitle: 'Run Playwright, Vitest, Cargo, or builds across 2-3 or all Desks simultaneously',
       run: () => emit('openFleet'),
+    },
+    {
+      id: 'act-apps',
+      category: 'Action',
+      title: 'Open Desk Apps & Window Control',
+      subtitle: 'Search, launch, focus, resize, or close GUI apps across Desks',
+      run: () => emit('openApps'),
     },
     {
       id: 'act-checkpoints',
@@ -498,6 +506,17 @@ const routeItems = computed<PaletteItem[]>(() => {
     : targets.map((d) => d.name).join(', ')
   const isShell = looksLikeShellCommand(payload)
   const items: PaletteItem[] = []
+
+  if (targets.length === 1) {
+    const t = targets[0]
+    items.push({
+      id: 'route-app-pull',
+      category: 'Desk App',
+      title: `Search & Launch App "${payload}" on ${t.name}`,
+      subtitle: 'Open Desk Apps & Window Control',
+      run: () => emit('openApps', { deskId: t.id, query: payload }),
+    })
+  }
 
   if (isShell) {
     items.push({
