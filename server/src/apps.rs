@@ -1,8 +1,8 @@
-use crate::desk;
+use crate::{desk, share};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Query,
+        Path as AxumPath, Query,
     },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -500,6 +500,44 @@ fn control_window_sync(req: &ControlWindowRequest) -> Result<(), String> {
 pub struct AppStreamQuery {
     pub window_id: String,
     pub token: Option<String>,
+    pub st: Option<String>,
+}
+
+pub fn map_windows_sendkeys(
+    key: &str,
+    ctrl_or_meta: bool,
+    shift: bool,
+    alt: bool,
+) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    let base = match key {
+        "Enter" => "{ENTER}".to_string(),
+        "Backspace" => "{BACKSPACE}".to_string(),
+        "Tab" => "{TAB}".to_string(),
+        "Escape" => "{ESC}".to_string(),
+        "ArrowUp" => "{UP}".to_string(),
+        "ArrowDown" => "{DOWN}".to_string(),
+        "ArrowLeft" => "{LEFT}".to_string(),
+        "ArrowRight" => "{RIGHT}".to_string(),
+        k if k.len() == 1 => k
+            .replace('+', "{+}")
+            .replace('^', "{^}")
+            .replace('%', "{%}"),
+        _ => return None,
+    };
+    let mut prefix = String::new();
+    if ctrl_or_meta {
+        prefix.push('^');
+    }
+    if alt {
+        prefix.push('%');
+    }
+    if shift && base.len() > 1 {
+        prefix.push('+');
+    }
+    Some(format!("{prefix}{base}"))
 }
 
 fn frame_hash(bytes: &[u8]) -> u64 {
@@ -659,23 +697,12 @@ fn inject_input_event(window_id: &str, msg: &serde_json::Value) {
                 return;
             }
             let key = msg.get("key").and_then(|v| v.as_str()).unwrap_or("");
-            if key.is_empty() {
+            let ctrl_or_meta = msg.get("ctrl").and_then(|v| v.as_bool()).unwrap_or(false)
+                || msg.get("meta").and_then(|v| v.as_bool()).unwrap_or(false);
+            let shift = msg.get("shift").and_then(|v| v.as_bool()).unwrap_or(false);
+            let alt = msg.get("alt").and_then(|v| v.as_bool()).unwrap_or(false);
+            let Some(mapped) = map_windows_sendkeys(key, ctrl_or_meta, shift, alt) else {
                 return;
-            }
-            let mapped = match key {
-                "Enter" => "{ENTER}".to_string(),
-                "Backspace" => "{BACKSPACE}".to_string(),
-                "Tab" => "{TAB}".to_string(),
-                "Escape" => "{ESC}".to_string(),
-                "ArrowUp" => "{UP}".to_string(),
-                "ArrowDown" => "{DOWN}".to_string(),
-                "ArrowLeft" => "{LEFT}".to_string(),
-                "ArrowRight" => "{RIGHT}".to_string(),
-                k if k.len() == 1 => k
-                    .replace('+', "{+}")
-                    .replace('^', "{^}")
-                    .replace('%', "{%}"),
-                _ => return,
             };
             let escaped = mapped.replace('\'', "''");
             let ps = format!(
@@ -713,10 +740,93 @@ pub async fn ws_app_stream_handler(
     headers: HeaderMap,
     Query(query): Query<AppStreamQuery>,
 ) -> Response {
+    let window_id = query.window_id.trim().to_string();
+    if window_id.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "window_id is required" })),
+        )
+            .into_response();
+    }
     let tq = desk::TokenQuery {
         token: query.token.clone(),
     };
+    let mut cfg = load_config();
+    let expected_share_sid = format!("app:{window_id}");
     if !desk::is_authorized(&headers, Some(&tq)) {
+        match share::validate_share_token(query.st.as_deref()) {
+            Some(scope) if scope.session_id == expected_share_sid => {
+                if scope.read_only {
+                    cfg.allow_input = false;
+                }
+            }
+            _ => return desk::unauthorized_response(),
+        }
+    }
+    if !cfg.enabled {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "App streaming is disabled on this Desk" })),
+        )
+            .into_response();
+    }
+
+    ws.on_upgrade(move |socket| handle_app_stream_socket(socket, window_id, cfg))
+}
+
+fn capture_single_snapshot(window_id: &str, quality: u8) -> Result<(u32, u32, Vec<u8>), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = window_id
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| "Invalid Windows HWND".to_string())?;
+        let mut worker = WinCaptureWorker::spawn(hwnd, quality)
+            .ok_or_else(|| "Failed to spawn Windows capture worker".to_string())?;
+        match worker.capture() {
+            Ok(Some(res)) => Ok(res),
+            Ok(None) => Err("Empty capture frame".to_string()),
+            Err(()) => Err("Target window is closed or unreachable".to_string()),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = quality;
+        let tmp = std::env::temp_dir().join(format!("niocm_snap_{}.jpg", std::process::id()));
+        let ok = Command::new("screencapture")
+            .args(["-l", window_id, "-t", "jpg", "-x", &tmp.to_string_lossy()])
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            let bytes = fs::read(&tmp).unwrap_or_default();
+            let _ = fs::remove_file(&tmp);
+            if !bytes.is_empty() {
+                return Ok((1280, 800, bytes));
+            }
+        }
+        Err("Failed to capture macOS window".to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = quality;
+        let out = Command::new("import")
+            .args(["-window", window_id, "jpg:-"])
+            .output()
+            .map_err(|e| format!("Capture command failed: {e}"))?;
+        if out.status.success() && !out.stdout.is_empty() {
+            Ok((1280, 800, out.stdout))
+        } else {
+            Err("Failed to capture Linux window".to_string())
+        }
+    }
+}
+
+pub async fn snapshot_window_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    AxumPath(window_id): AxumPath<String>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
     let cfg = load_config();
@@ -727,16 +837,67 @@ pub async fn ws_app_stream_handler(
         )
             .into_response();
     }
-    let window_id = query.window_id.trim().to_string();
-    if window_id.is_empty() {
-        return (
+    let wid = window_id.trim().to_string();
+    let quality = cfg.jpeg_quality;
+    match tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let (w, h, bytes) = capture_single_snapshot(&wid, quality)?;
+        let dir = home_dir()
+            .join(".nio")
+            .join("storage")
+            .join("app_snapshots");
+        let _ = fs::create_dir_all(&dir);
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let file = dir.join(format!("{}_{}.jpg", sanitize_id(&wid), ts));
+        let _ = fs::write(&file, &bytes);
+        Ok(json!({
+            "ok": true,
+            "window_id": wid,
+            "width": w,
+            "height": h,
+            "mime": "image/jpeg",
+            "path": file.to_string_lossy(),
+            "data_base64": B64.encode(&bytes),
+        }))
+    })
+    .await
+    {
+        Ok(Ok(val)) => Json(val).into_response(),
+        Ok(Err(e)) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "window_id is required" })),
+            Json(json!({ "ok": false, "error": e })),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": "Snapshot failed" })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn input_window_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    AxumPath(window_id): AxumPath<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cfg = load_config();
+    if !cfg.enabled || !cfg.allow_input {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "Remote window input is disabled on this Desk" })),
         )
             .into_response();
     }
-
-    ws.on_upgrade(move |socket| handle_app_stream_socket(socket, window_id, cfg))
+    let wid = window_id.trim().to_string();
+    let _ = tokio::task::spawn_blocking(move || inject_input_event(&wid, &payload)).await;
+    Json(json!({ "ok": true })).into_response()
 }
 
 async fn handle_app_stream_socket(socket: WebSocket, window_id: String, cfg: AppStreamConfig) {
@@ -1153,5 +1314,17 @@ mod tests {
         assert_eq!(u32::from_be_bytes([pkt[1], pkt[2], pkt[3], pkt[4]]), 1280);
         assert_eq!(u32::from_be_bytes([pkt[5], pkt[6], pkt[7], pkt[8]]), 720);
         assert_eq!(&pkt[9..], b"jpgdata");
+    }
+
+    #[test]
+    fn cross_os_shortcut_maps_meta_to_ctrl() {
+        assert_eq!(
+            map_windows_sendkeys("c", true, false, false).as_deref(),
+            Some("^c")
+        );
+        assert_eq!(
+            map_windows_sendkeys("Enter", false, false, true).as_deref(),
+            Some("%{ENTER}")
+        );
     }
 }

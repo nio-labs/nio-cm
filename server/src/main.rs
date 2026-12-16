@@ -386,6 +386,14 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route("/api/apps/launch", post(apps::launch_app_handler))
         .route("/api/apps/control", post(apps::control_window_handler))
         .route(
+            "/api/apps/windows/:id/snapshot",
+            get(apps::snapshot_window_handler),
+        )
+        .route(
+            "/api/apps/windows/:id/input",
+            post(apps::input_window_handler),
+        )
+        .route(
             "/api/toolpacks",
             get(toolpacks::list_toolpacks_handler).post(toolpacks::save_toolpack_handler),
         )

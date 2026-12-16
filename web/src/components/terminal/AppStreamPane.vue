@@ -22,6 +22,7 @@ const connected = ref(false)
 const allowInput = ref(!props.pane.appStream?.viewOnly)
 const statusText = ref('Connecting app stream...')
 const frameFps = ref(0)
+const shareNotice = ref('')
 
 let socket: WebSocket | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -178,6 +179,56 @@ async function handleCloseWindowAndPane() {
   gridStore.closePane(props.pane.id)
 }
 
+async function handleShareApp() {
+  if (!meta.value) return
+  shareNotice.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(meta.value.deskId, '/api/shares'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: `app:${meta.value.windowId}`,
+        title: `${meta.value.appName} (${meta.value.title})`,
+        read_only: !allowInput.value,
+        ttl_minutes: 60,
+      }),
+    })
+    const data = await res.json()
+    if (data?.ok && data.share?.token) {
+      const shareUrl = `${window.location.origin}/?share=${encodeURIComponent(data.share.token)}`
+      await navigator.clipboard?.writeText(shareUrl).catch(() => {})
+      shareNotice.value = 'Copied Share Link!'
+      setTimeout(() => {
+        shareNotice.value = ''
+      }, 2500)
+    }
+  } catch {}
+}
+
+async function handleAiSnapshot() {
+  if (!meta.value) return
+  try {
+    const res = await fetch(
+      deskStore.deskHttpUrl(
+        meta.value.deskId,
+        `/api/apps/windows/${encodeURIComponent(meta.value.windowId)}/snapshot`
+      )
+    )
+    const data = await res.json()
+    if (data?.ok) {
+      window.dispatchEvent(
+        new CustomEvent('nio:open-handoff', {
+          detail: {
+            sourceTitle: `App Snapshot: ${meta.value.appName}`,
+            sourceDeskId: meta.value.deskId,
+            summary: `Captured GUI window "${meta.value.title}" (${data.width}x${data.height}) at ${data.path}`,
+          },
+        })
+      )
+    }
+  } catch {}
+}
+
 onMounted(() => {
   connectStream()
   fpsTimer = setInterval(() => {
@@ -233,6 +284,13 @@ onUnmounted(() => {
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
+        <span v-if="shareNotice" class="text-[10px] text-emerald-500 mr-1">{{ shareNotice }}</span>
+        <Button variant="ghost" size="sm" @click="handleAiSnapshot" title="Capture snapshot for AI / Nio Rhino">
+          AI Snap
+        </Button>
+        <Button variant="ghost" size="sm" @click="handleShareApp" title="Copy single-app /share link">
+          Share
+        </Button>
         <Button variant="ghost" size="sm" @click="sendViewportSize" title="Fit remote window to pane">
           Fit
         </Button>
