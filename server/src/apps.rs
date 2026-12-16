@@ -1,20 +1,30 @@
 use crate::desk;
 use axum::{
-    extract::Query,
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Query,
+    },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::HashSet,
     fs,
+    hash::{Hash, Hasher},
+    io::{BufRead, BufReader, Write},
     path::{Path as StdPath, PathBuf},
     process::{Command, Stdio},
-    sync::{LazyLock, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock, Mutex,
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -482,6 +492,416 @@ fn control_window_sync(req: &ControlWindowRequest) -> Result<(), String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2: /ws/app-stream Binary Frame Capture & Input Injection
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct AppStreamQuery {
+    pub window_id: String,
+    pub token: Option<String>,
+}
+
+fn frame_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn encode_binary_frame(width: u32, height: u32, jpeg: &[u8]) -> Vec<u8> {
+    let mut pkt = Vec::with_capacity(9 + jpeg.len());
+    pkt.push(0x01);
+    pkt.extend_from_slice(&width.to_be_bytes());
+    pkt.extend_from_slice(&height.to_be_bytes());
+    pkt.extend_from_slice(jpeg);
+    pkt
+}
+
+#[cfg(target_os = "windows")]
+struct WinCaptureWorker {
+    stdin: std::process::ChildStdin,
+    stdout: BufReader<std::process::ChildStdout>,
+    child: std::process::Child,
+}
+
+#[cfg(target_os = "windows")]
+impl WinCaptureWorker {
+    fn spawn(hwnd_num: i64, quality: u8) -> Option<Self> {
+        let script = format!(
+            r#"
+Add-Type -AssemblyName System.Drawing
+$sig = @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+public struct RECT {{ public int Left; public int Top; public int Right; public int Bottom; }}
+'@
+$w32 = Add-Type -MemberDefinition $sig -Name NioCap -Namespace Nio -PassThru
+$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object {{ $_.MimeType -eq 'image/jpeg' }} | Select-Object -First 1
+$ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]{quality})
+$h = [IntPtr]{hwnd_num}
+while ($true) {{
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line -or $line -eq 'QUIT') {{ break }}
+  if (-not $w32::IsWindow($h)) {{ [Console]::Out.WriteLine('CLOSED'); [Console]::Out.Flush(); break }}
+  $r = New-Object Nio.NioCap+RECT
+  if (-not $w32::GetWindowRect($h, [ref]$r)) {{ [Console]::Out.WriteLine('ERR'); [Console]::Out.Flush(); continue }}
+  $w = [Math]::Max(1, $r.Right - $r.Left)
+  $ht = [Math]::Max(1, $r.Bottom - $r.Top)
+  $bmp = New-Object System.Drawing.Bitmap($w, $ht)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, $enc, $ep)
+  $b64 = [Convert]::ToBase64String($ms.ToArray())
+  $g.Dispose(); $bmp.Dispose(); $ms.Dispose()
+  [Console]::Out.WriteLine("$w|$ht|$b64")
+  [Console]::Out.Flush()
+}}
+"#
+        );
+        let mut child = Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdin = child.stdin.take()?;
+        let stdout = BufReader::new(child.stdout.take()?);
+        Some(Self {
+            stdin,
+            stdout,
+            child,
+        })
+    }
+
+    fn capture(&mut self) -> Result<Option<(u32, u32, Vec<u8>)>, ()> {
+        if self.stdin.write_all(b"CAP\n").is_err() || self.stdin.flush().is_err() {
+            return Err(());
+        }
+        let mut line = String::new();
+        if self.stdout.read_line(&mut line).unwrap_or(0) == 0 {
+            return Err(());
+        }
+        let trimmed = line.trim();
+        if trimmed == "CLOSED" {
+            return Err(());
+        }
+        let parts: Vec<&str> = trimmed.splitn(3, '|').collect();
+        if parts.len() != 3 {
+            return Ok(None);
+        }
+        let w: u32 = parts[0].parse().unwrap_or(0);
+        let h: u32 = parts[1].parse().unwrap_or(0);
+        let bytes = B64.decode(parts[2]).map_err(|_| ())?;
+        Ok(Some((w, h, bytes)))
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for WinCaptureWorker {
+    fn drop(&mut self) {
+        let _ = self.stdin.write_all(b"QUIT\n");
+        let _ = self.child.kill();
+    }
+}
+
+fn inject_input_event(window_id: &str, msg: &serde_json::Value) {
+    let kind = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    #[cfg(target_os = "windows")]
+    {
+        let Ok(hwnd_num) = window_id.trim().parse::<i64>() else {
+            return;
+        };
+        if kind == "mouse" {
+            let nx = msg
+                .get("x")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
+            let ny = msg
+                .get("y")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
+            let action = msg.get("action").and_then(|v| v.as_str()).unwrap_or("move");
+            let button = msg.get("button").and_then(|v| v.as_str()).unwrap_or("left");
+            let delta_y = msg.get("deltaY").and_then(|v| v.as_i64()).unwrap_or(0);
+            let flags = match (action, button) {
+                ("down", "right") => 0x0008,
+                ("up", "right") => 0x0010,
+                ("down", _) => 0x0002,
+                ("up", _) => 0x0004,
+                ("wheel", _) => 0x0800,
+                _ => 0,
+            };
+            let wheel_data = if action == "wheel" {
+                if delta_y > 0 {
+                    -120
+                } else {
+                    120
+                }
+            } else {
+                0
+            };
+            let ps = format!(
+                r#"$sig='[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, int e); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); public struct RECT {{ public int Left; public int Top; public int Right; public int Bottom; }}'; $t=Add-Type -MemberDefinition $sig -Name W32In -Namespace Nio -PassThru; $r=New-Object Nio.W32In+RECT; if($t::GetWindowRect([IntPtr]{hwnd_num}, [ref]$r)) {{ $tx=[int]($r.Left + ({nx}*($r.Right-$r.Left))); $ty=[int]($r.Top + ({ny}*($r.Bottom-$r.Top))); if({flags} -ne 0){{ $t::SetForegroundWindow([IntPtr]{hwnd_num})|Out-Null }}; $t::SetCursorPos($tx,$ty)|Out-Null; if({flags} -ne 0){{ $t::mouse_event({flags},0,0,{wheel_data},0) }} }}"#
+            );
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-Command", &ps])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        } else if kind == "key" {
+            let action = msg.get("action").and_then(|v| v.as_str()).unwrap_or("down");
+            if action != "down" {
+                return;
+            }
+            let key = msg.get("key").and_then(|v| v.as_str()).unwrap_or("");
+            if key.is_empty() {
+                return;
+            }
+            let mapped = match key {
+                "Enter" => "{ENTER}".to_string(),
+                "Backspace" => "{BACKSPACE}".to_string(),
+                "Tab" => "{TAB}".to_string(),
+                "Escape" => "{ESC}".to_string(),
+                "ArrowUp" => "{UP}".to_string(),
+                "ArrowDown" => "{DOWN}".to_string(),
+                "ArrowLeft" => "{LEFT}".to_string(),
+                "ArrowRight" => "{RIGHT}".to_string(),
+                k if k.len() == 1 => k
+                    .replace('+', "{+}")
+                    .replace('^', "{^}")
+                    .replace('%', "{%}"),
+                _ => return,
+            };
+            let escaped = mapped.replace('\'', "''");
+            let ps = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{escaped}')"
+            );
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-Command", &ps])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if kind == "key" && msg.get("action").and_then(|v| v.as_str()) == Some("down") {
+            if let Some(key) = msg.get("key").and_then(|v| v.as_str()) {
+                let _ = Command::new("xdotool")
+                    .args(["key", "--window", window_id, key])
+                    .spawn();
+            }
+        } else if kind == "mouse" {
+            let _ = Command::new("xdotool")
+                .args(["windowactivate", window_id])
+                .spawn();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (window_id, kind, msg);
+    }
+}
+
+pub async fn ws_app_stream_handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    Query(query): Query<AppStreamQuery>,
+) -> Response {
+    let tq = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&tq)) {
+        return desk::unauthorized_response();
+    }
+    let cfg = load_config();
+    if !cfg.enabled {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "App streaming is disabled on this Desk" })),
+        )
+            .into_response();
+    }
+    let window_id = query.window_id.trim().to_string();
+    if window_id.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "window_id is required" })),
+        )
+            .into_response();
+    }
+
+    ws.on_upgrade(move |socket| handle_app_stream_socket(socket, window_id, cfg))
+}
+
+async fn handle_app_stream_socket(socket: WebSocket, window_id: String, cfg: AppStreamConfig) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let meta = json!({
+        "type": "meta",
+        "window_id": window_id,
+        "allow_input": cfg.allow_input,
+        "fps": cfg.max_fps,
+    });
+    if ws_tx.send(Message::Text(meta.to_string())).await.is_err() {
+        return;
+    }
+
+    // Latest-frame slot (never queues stale frames behind slow clients)
+    let (frame_tx, mut frame_rx) = tokio::sync::watch::channel::<Option<Vec<u8>>>(None);
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let wake_flag = Arc::new(AtomicBool::new(true));
+    let closed_flag = Arc::new(AtomicBool::new(false));
+
+    let cap_stop = stop_flag.clone();
+    let cap_wake = wake_flag.clone();
+    let cap_closed = closed_flag.clone();
+    let cap_wid = window_id.clone();
+    let fps = cfg.max_fps.clamp(1, 30) as u64;
+    let quality = cfg.jpeg_quality;
+
+    thread::spawn(move || {
+        let interval = Duration::from_millis(1000 / fps);
+        let mut last_hash = 0u64;
+        let mut last_change = Instant::now();
+
+        #[cfg(target_os = "windows")]
+        let mut worker = cap_wid
+            .parse::<i64>()
+            .ok()
+            .and_then(|h| WinCaptureWorker::spawn(h, quality));
+
+        #[cfg(not(target_os = "windows"))]
+        let _ = quality;
+
+        while !cap_stop.load(Ordering::Relaxed) {
+            let captured: Result<Option<(u32, u32, Vec<u8>)>, ()> = {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Some(ref mut w) = worker {
+                        w.capture()
+                    } else {
+                        Err(())
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let tmp =
+                        std::env::temp_dir().join(format!("niocm_cap_{}.jpg", std::process::id()));
+                    let ok = Command::new("screencapture")
+                        .args(["-l", &cap_wid, "-t", "jpg", "-x", &tmp.to_string_lossy()])
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if ok {
+                        let bytes = fs::read(&tmp).unwrap_or_default();
+                        let _ = fs::remove_file(&tmp);
+                        if bytes.is_empty() {
+                            Ok(None)
+                        } else {
+                            Ok(Some((1280, 800, bytes)))
+                        }
+                    } else {
+                        Ok(None)
+                    }
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                {
+                    let out = Command::new("import")
+                        .args(["-window", &cap_wid, "jpg:-"])
+                        .output();
+                    if let Ok(o) = out {
+                        if o.status.success() && !o.stdout.is_empty() {
+                            Ok(Some((1280, 800, o.stdout)))
+                        } else {
+                            Ok(None)
+                        }
+                    } else {
+                        Ok(None)
+                    }
+                }
+            };
+
+            match captured {
+                Err(()) => {
+                    cap_closed.store(true, Ordering::Relaxed);
+                    break;
+                }
+                Ok(Some((w, h, jpeg))) => {
+                    let hval = frame_hash(&jpeg);
+                    if hval != last_hash || cap_wake.swap(false, Ordering::Relaxed) {
+                        last_hash = hval;
+                        last_change = Instant::now();
+                        let _ = frame_tx.send(Some(encode_binary_frame(w, h, &jpeg)));
+                    }
+                }
+                Ok(None) => {}
+            }
+
+            // Idle-freeze: drop to ~1fps if unchanged for > 1.2s until input wakes it
+            let sleep_dur = if last_change.elapsed() > Duration::from_millis(1200) {
+                Duration::from_millis(800)
+            } else {
+                interval
+            };
+            thread::sleep(sleep_dur);
+        }
+    });
+
+    loop {
+        tokio::select! {
+            changed = frame_rx.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let frame = frame_rx.borrow_and_update().clone();
+                if let Some(bytes) = frame {
+                    if ws_tx.send(Message::Binary(bytes)).await.is_err() {
+                        break;
+                    }
+                }
+                if closed_flag.load(Ordering::Relaxed) {
+                    let _ = ws_tx.send(Message::Text(json!({ "type": "window_closed" }).to_string())).await;
+                    break;
+                }
+            }
+            incoming = ws_rx.next() => {
+                match incoming {
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&txt) {
+                            wake_flag.store(true, Ordering::Relaxed);
+                            let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if cfg.allow_input {
+                                if msg_type == "resize_viewport" {
+                                    let w = val.get("width").and_then(|v| v.as_u64()).map(|n| n as u32);
+                                    let h = val.get("height").and_then(|v| v.as_u64()).map(|n| n as u32);
+                                    let req = ControlWindowRequest {
+                                        window_id: window_id.clone(),
+                                        action: "resize".to_string(),
+                                        width: w,
+                                        height: h,
+                                    };
+                                    tokio::task::spawn_blocking(move || { let _ = control_window_sync(&req); });
+                                } else if msg_type == "mouse" || msg_type == "key" {
+                                    let wid = window_id.clone();
+                                    tokio::task::spawn_blocking(move || inject_input_event(&wid, &val));
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    stop_flag.store(true, Ordering::Relaxed);
+}
+
 pub async fn get_config_handler(
     headers: HeaderMap,
     Query(query): Query<desk::TokenQuery>,
@@ -724,5 +1144,14 @@ mod tests {
         let hidden =
             "[Desktop Entry]\nType=Application\nName=Helper\nExec=helper\nNoDisplay=true\n";
         assert!(parse_desktop_entry(hidden, StdPath::new("h.desktop")).is_none());
+    }
+
+    #[test]
+    fn binary_frame_encodes_header_and_payload() {
+        let pkt = encode_binary_frame(1280, 720, b"jpgdata");
+        assert_eq!(pkt[0], 0x01);
+        assert_eq!(u32::from_be_bytes([pkt[1], pkt[2], pkt[3], pkt[4]]), 1280);
+        assert_eq!(u32::from_be_bytes([pkt[5], pkt[6], pkt[7], pkt[8]]), 720);
+        assert_eq!(&pkt[9..], b"jpgdata");
     }
 }

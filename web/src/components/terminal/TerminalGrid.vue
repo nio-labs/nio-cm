@@ -6,6 +6,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { nextPaneIdByDelta } from '../../composables/useMobileTouchKeys'
 import TerminalPane from './TerminalPane.vue'
+import AppStreamPane from './AppStreamPane.vue'
 import MobileTouchBar from './MobileTouchBar.vue'
 import Button from '../ui/Button.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
@@ -306,7 +307,8 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
           @touchstart.passive="onMobileTouchStart"
           @touchend.passive="onMobileTouchEnd"
         >
-          <TerminalPane
+          <component
+            :is="pane.kind === 'app-stream' ? AppStreamPane : TerminalPane"
             v-for="(pane, idx) in gridStore.activePanes"
             v-show="pane.id === activeMobilePaneId"
             :key="pane.id"
@@ -330,7 +332,8 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
     <!-- Normal Grid View -->
     <template v-else-if="gridStore.activePanes.length > 0">
       <div ref="gridElement" :style="gridStyle" class="relative w-full h-full">
-        <TerminalPane
+        <component
+          :is="pane.kind === 'app-stream' ? AppStreamPane : TerminalPane"
           v-for="(pane, idx) in gridStore.activePanes"
           :key="pane.id"
           :pane="pane"

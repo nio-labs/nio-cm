@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import type { TerminalPane } from '../types'
+import type { AppStreamMeta, TerminalPane } from '../types'
 import { useSessionStore } from './sessionStore'
 import { useSettingsStore } from './settingsStore'
 import { useDeskStore } from './deskStore'
@@ -148,6 +148,31 @@ export const useGridStore = defineStore('grid', () => {
     const os = deskStore.getDesk(deskId).os
     const shellCmd = settingsStore.shellCommandForOs(os)
     return addPane(shellCmd, undefined, title, cwd, deskId)
+  }
+
+  function addAppStreamPane(appStream: AppStreamMeta): TerminalPane | null {
+    if (activePanes.value.length >= MAX_PANES) {
+      console.warn(`[NioCM] Maximum limit of ${MAX_PANES} panes reached.`)
+      return null
+    }
+    const id = `pane-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+    const nextSequenceId =
+      activePanes.value.reduce((max, p) => Math.max(max, p.sequenceId || 0), 0) + 1
+    const pane: TerminalPane = {
+      id,
+      kind: 'app-stream',
+      appStream,
+      deskId: appStream.deskId,
+      sessionId: '',
+      sequenceId: nextSequenceId,
+      title: appStream.appName,
+      shell: 'app-stream',
+      status: 'running',
+      createdAt: Date.now(),
+    }
+    activePanes.value.push(pane)
+    focusedPaneId.value = id
+    return pane
   }
 
   function closePane(id: string) {
@@ -370,6 +395,7 @@ export const useGridStore = defineStore('grid', () => {
     addPane,
     addAgentPane,
     addShellPane,
+    addAppStreamPane,
     closePane,
     setFocused,
     updatePaneCwd,

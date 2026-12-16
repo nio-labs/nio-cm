@@ -49,8 +49,18 @@ export interface TailscalePeerInfo {
   ws_url: string
 }
 
+export interface AppStreamMeta {
+  deskId: string
+  windowId: string
+  appName: string
+  title: string
+  viewOnly?: boolean
+}
+
 export interface TerminalPane {
   id: string
+  kind?: 'terminal' | 'app-stream'
+  appStream?: AppStreamMeta
   deskId?: string // Defaults to 'local'
   sessionId: string // ID matched with backend PTY session
   sequenceId: number

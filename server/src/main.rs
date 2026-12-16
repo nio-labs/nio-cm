@@ -250,6 +250,7 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
     Router::new()
         .route("/ws", get(ws_handler))
         .route("/ws/tunnel", get(tunnel::ws_tunnel_handler))
+        .route("/ws/app-stream", get(apps::ws_app_stream_handler))
         .route("/mcp", post(mcp_auth_handler))
         .route("/api/handoff/:id", get(handoff_auth_handler))
         .route("/api/desk/info", get(desk::desk_info_handler))

@@ -4,7 +4,8 @@ import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import { useDeskStore } from '../../stores/deskStore'
-import { useAppsStore } from '../../stores/appsStore'
+import { useAppsStore, type OpenWindowEntry } from '../../stores/appsStore'
+import { useGridStore } from '../../stores/gridStore'
 
 const props = defineProps<{
   initialDeskId?: string
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 
 const deskStore = useDeskStore()
 const appsStore = useAppsStore()
+const gridStore = useGridStore()
 
 const selectedDeskId = ref(props.initialDeskId || 'local')
 const tab = ref<'windows' | 'installed'>(props.initialQuery ? 'installed' : 'windows')
@@ -50,11 +52,26 @@ async function handleLaunch(appId: string, name: string) {
       statusMsg.value = res.window
         ? `Launched ${name} (window ${res.window.window_id})`
         : `Launched ${name}`
+      if (res.window) {
+        streamWindow(res.window)
+        return
+      }
       tab.value = 'windows'
     }
   } finally {
     launchingId.value = null
   }
+}
+
+function streamWindow(w: OpenWindowEntry) {
+  gridStore.addAppStreamPane({
+    deskId: selectedDeskId.value,
+    windowId: w.window_id,
+    appName: w.process || w.title,
+    title: w.title,
+    viewOnly: !appsStore.allowInput,
+  })
+  emit('close')
 }
 
 async function handleControl(
@@ -145,6 +162,7 @@ async function handleControl(
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
+            <Button variant="default" size="sm" @click="streamWindow(w)">Stream</Button>
             <Badge v-if="!appsStore.allowInput" variant="outline" class="text-[9px]">View-only</Badge>
             <template v-else>
               <Button variant="outline" size="sm" @click="handleControl(w.window_id, 'focus')">Focus</Button>
