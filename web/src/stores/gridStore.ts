@@ -176,9 +176,12 @@ export const useGridStore = defineStore('grid', () => {
     return pane
   }
 
-  function closePane(id: string) {
+  function closePane(id: string, force = false) {
     const idx = activePanes.value.findIndex((p) => p.id === id)
     if (idx !== -1) {
+      if (activePanes.value[idx].locked && !force) {
+        return
+      }
       activePanes.value.splice(idx, 1)
       if (zoomedPaneId.value === id) {
         zoomedPaneId.value = null
@@ -191,6 +194,49 @@ export const useGridStore = defineStore('grid', () => {
           focusedPaneId.value = null
         }
       }
+    }
+  }
+
+  function toggleLockPane(id: string) {
+    const pane = activePanes.value.find((p) => p.id === id)
+    if (pane) {
+      pane.locked = !pane.locked
+    }
+  }
+
+  function applyQuickPreset(preset: '1x1' | '1+1' | '1+2' | '2x2' | '3-col') {
+    const targetMap: Record<typeof preset, number> = {
+      '1x1': 1,
+      '1+1': 2,
+      '1+2': 3,
+      '2x2': 4,
+      '3-col': 3,
+    }
+    const target = targetMap[preset]
+    const refPane = activePanes.value.find((p) => p.id === focusedPaneId.value) || activePanes.value[0]
+    const cwd = refPane?.cwd
+    const deskId = refPane?.deskId || 'local'
+
+    while (activePanes.value.length < target && activePanes.value.length < MAX_PANES) {
+      addShellPane(undefined, cwd, deskId)
+    }
+    for (let i = activePanes.value.length - 1; i >= 0 && activePanes.value.length > target; i--) {
+      if (!activePanes.value[i].locked) {
+        closePane(activePanes.value[i].id)
+      }
+    }
+
+    const sessionId = sessionStore.activeSessionId
+    if (preset === '1x1') {
+      splitRatios.value[sessionId] = { columns: [100], rows: [100] }
+    } else if (preset === '1+1') {
+      splitRatios.value[sessionId] = { columns: [50, 50], rows: [100] }
+    } else if (preset === '1+2') {
+      splitRatios.value[sessionId] = { columns: [58, 42], rows: [50, 50] }
+    } else if (preset === '2x2') {
+      splitRatios.value[sessionId] = { columns: [50, 50], rows: [50, 50] }
+    } else if (preset === '3-col') {
+      splitRatios.value[sessionId] = { columns: [33, 34, 33], rows: [100] }
     }
   }
 
@@ -425,6 +471,8 @@ export const useGridStore = defineStore('grid', () => {
     switchPaneAgent,
     switchPaneDesk,
     toggleZoom,
+    toggleLockPane,
+    applyQuickPreset,
     toggleBroadcastPane,
     toggleBroadcastAll,
     duplicatePane,

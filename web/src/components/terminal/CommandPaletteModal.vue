@@ -301,6 +301,36 @@ const allItems = computed<PaletteItem[]>(() => {
       run: () => emit('toggleBroadcast'),
     },
     {
+      id: 'act-lock-pane',
+      category: 'Layout',
+      title: 'Toggle Lock / Pin on Focused Pane',
+      subtitle: 'Prevent accidental Alt+W closing of important servers or agents',
+      run: () => {
+        if (gridStore.focusedPaneId) gridStore.toggleLockPane(gridStore.focusedPaneId)
+      },
+    },
+    {
+      id: 'act-preset-12',
+      category: 'Layout',
+      title: 'Apply Layout Preset: 1+2 Focus',
+      subtitle: 'Wide primary pane with 2 stacked side panes',
+      run: () => gridStore.applyQuickPreset('1+2'),
+    },
+    {
+      id: 'act-preset-22',
+      category: 'Layout',
+      title: 'Apply Layout Preset: 2x2 Grid',
+      subtitle: 'Balanced 4-pane grid',
+      run: () => gridStore.applyQuickPreset('2x2'),
+    },
+    {
+      id: 'act-preset-3col',
+      category: 'Layout',
+      title: 'Apply Layout Preset: 3-Column',
+      subtitle: 'Three equal side-by-side panes',
+      run: () => gridStore.applyQuickPreset('3-col'),
+    },
+    {
       id: 'act-checkpoints',
       category: 'Action',
       title: 'Open Instant Agent Checkpoints & Rollback',

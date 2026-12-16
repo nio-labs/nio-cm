@@ -554,6 +554,19 @@ function saveEdit() {
         <span class="hidden sm:inline">Fleet</span>
       </Button>
 
+      <!-- Quick Layout Presets -->
+      <div class="hidden xl:flex items-center rounded border border-border/70 bg-muted/30 p-0.5 gap-0.5 shrink-0" title="Quick Workspace Layout Presets">
+        <button
+          v-for="preset in (['1+1', '1+2', '2x2', '3-col'] as const)"
+          :key="preset"
+          type="button"
+          @click="gridStore.applyQuickPreset(preset)"
+          class="px-1.5 py-0.5 rounded text-[10px] font-mono text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
+        >
+          {{ preset }}
+        </button>
+      </div>
+
       <!-- Workspace Files Explorer -->
       <Button
         variant="ghost"

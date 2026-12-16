@@ -1310,7 +1310,12 @@ async function pasteLatestFromDeskClipboard() {
     >
       <div class="flex items-center gap-2 min-w-0 flex-1 pr-2">
         <!-- Index indicator -->
-        <span class="font-mono text-[10px] text-muted-foreground shrink-0">#{{ pane.sequenceId }}</span>
+        <span
+          class="px-1 py-0.5 rounded bg-muted/70 font-mono text-[10px] font-semibold text-muted-foreground shrink-0"
+          :title="`Pane #${index + 1} (Alt+${index === 9 ? 0 : index + 1})`"
+        >
+          #{{ index + 1 }}
+        </span>
         <span
           v-if="activeDeskRole === 'prod' || activeDeskRole === 'staging' || activeDeskRole === 'sandbox'"
           class="rounded border px-1 py-0 text-[9px] font-semibold tracking-wide shrink-0"
@@ -1453,6 +1458,14 @@ async function pasteLatestFromDeskClipboard() {
             <button
               type="button"
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showPaneMenu = false; gridStore.toggleLockPane(pane.id)"
+            >
+              <HugeiconsIcon :icon="CommandLineIcon" class="h-3.5 w-3.5" :class="pane.locked ? 'text-amber-500' : 'text-muted-foreground'" />
+              {{ pane.locked ? 'Unlock Pane' : 'Lock / Pin Pane' }}
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
               @click="showPaneMenu = false; gridStore.toggleBroadcastPane(pane.id)"
             >
               <HugeiconsIcon :icon="CommandLineIcon" class="h-3.5 w-3.5" :class="gridStore.broadcastPaneIds.includes(pane.id) ? 'text-amber-500' : 'text-muted-foreground'" />
@@ -1477,13 +1490,25 @@ async function pasteLatestFromDeskClipboard() {
           </div>
         </div>
 
+        <!-- Lock / Pin Pane -->
+        <button
+          v-if="pane.locked"
+          type="button"
+          @click.stop="gridStore.toggleLockPane(pane.id)"
+          title="Pane is locked (click to unlock)"
+          class="px-1 py-0.5 rounded text-[9px] font-medium bg-amber-500/15 text-amber-500 border border-amber-500/30 hover:bg-amber-500/25"
+        >
+          PIN
+        </button>
+
         <!-- Close Pane -->
         <Button
           variant="ghost"
           size="icon"
+          :disabled="Boolean(pane.locked)"
           @click.stop="gridStore.closePane(pane.id)"
-          title="Close pane (Alt+W)"
-          class="h-5 w-5 text-muted-foreground hover:text-destructive"
+          :title="pane.locked ? 'Pane is locked — unlock to close' : 'Close pane (Alt+W)'"
+          class="h-5 w-5 text-muted-foreground hover:text-destructive disabled:opacity-35"
         >
           <HugeiconsIcon :icon="Cancel01Icon" class="w-3 h-3" />
         </Button>

@@ -43,4 +43,22 @@ describe('useGridStore', () => {
     expect(grid.activePanes.map((p) => p.id)).toEqual([p1.id])
     expect(grid.focusedPaneId).toBe(p1.id)
   })
+
+  it('prevents closing locked panes and applies quick layout presets', () => {
+    const grid = useGridStore()
+    const p1 = grid.addPane('bash')!
+    grid.toggleLockPane(p1.id)
+    expect(p1.locked).toBe(true)
+
+    grid.closePane(p1.id)
+    expect(grid.activePanes.length).toBe(1)
+
+    grid.applyQuickPreset('2x2')
+    expect(grid.activePanes.length).toBe(4)
+    expect(grid.activeSplitRatio.columns).toEqual([50, 50])
+
+    grid.toggleLockPane(p1.id)
+    grid.applyQuickPreset('1+1')
+    expect(grid.activePanes.length).toBe(2)
+  })
 })

@@ -70,6 +70,7 @@ export interface TerminalPane {
   env?: Record<string, string>
   cwd?: string
   status: PaneStatus
+  locked?: boolean
   agentMetadata?: AgentMetadata
   createdAt: number
 }
