@@ -1009,6 +1009,13 @@ mod tests {
         assert!(files[2].staged && files[2].unstaged);
         assert!(!files[3].staged && files[3].unstaged);
     }
+
+    #[test]
+    fn generate_commit_draft_formats_conventional_message() {
+        let msg = generate_commit_draft(&["server/src/worktree.rs", "web/src/App.vue"]);
+        assert!(msg.starts_with("feat("));
+        assert!(msg.contains("worktree.rs"));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,4 +1428,171 @@ pub async fn git_discard_handler(
         )
             .into_response(),
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitCompareQuery {
+    pub token: Option<String>,
+    pub cwd: Option<String>,
+    pub base: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitDraftCommitRequest {
+    pub cwd: Option<String>,
+}
+
+pub fn generate_commit_draft(paths: &[&str]) -> String {
+    if paths.is_empty() {
+        return "chore: update workspace".to_string();
+    }
+    let mut scopes = Vec::new();
+    let mut names = Vec::new();
+    for p in paths {
+        let norm = p.replace('\\', "/");
+        if let Some(top) = norm.split('/').next() {
+            if !top.is_empty() && !top.contains('.') && !scopes.contains(&top.to_string()) {
+                scopes.push(top.to_string());
+            }
+        }
+        if let Some(file) = norm.rsplit('/').next() {
+            if !file.is_empty() && !names.contains(&file.to_string()) {
+                names.push(file.to_string());
+            }
+        }
+    }
+    let scope_part = if scopes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "({})",
+            scopes.into_iter().take(2).collect::<Vec<_>>().join(", ")
+        )
+    };
+    let preview = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    if paths.len() == 1 {
+        format!("feat{scope_part}: update {preview}")
+    } else {
+        format!("feat{scope_part}: update {} files ({preview})", paths.len())
+    }
+}
+
+pub async fn git_compare_handler(
+    headers: HeaderMap,
+    Query(query): Query<GitCompareQuery>,
+) -> Response {
+    if !desk::is_authorized(
+        &headers,
+        Some(&desk::TokenQuery {
+            token: query.token.clone(),
+        }),
+    ) {
+        return desk::unauthorized_response();
+    }
+    let dir = resolve_git_dir(query.cwd.as_deref());
+    let current = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "HEAD".to_string());
+
+    let mut base = query.base.unwrap_or_else(|| "main".to_string());
+    let has_base = Command::new("git")
+        .args(["rev-parse", "--verify", &base])
+        .current_dir(&dir)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !has_base && base == "main" {
+        let has_master = Command::new("git")
+            .args(["rev-parse", "--verify", "master"])
+            .current_dir(&dir)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if has_master {
+            base = "master".to_string();
+        }
+    }
+
+    let range = format!("{base}..HEAD");
+    let commits: Vec<String> = Command::new("git")
+        .args(["log", "--oneline", "-n", "30", &range])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let diff_stat = Command::new("git")
+        .args(["diff", "--stat", &range])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+
+    Json(json!({
+        "ok": true,
+        "current": current,
+        "base": base,
+        "commits": commits,
+        "diff_stat": diff_stat,
+    }))
+    .into_response()
+}
+
+pub async fn git_draft_commit_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitDraftCommitRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let dir = resolve_git_dir(req.cwd.as_deref());
+    let mut paths: Vec<String> = Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if paths.is_empty() {
+        if let Ok(o) = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&dir)
+            .output()
+        {
+            if o.status.success() {
+                paths = parse_git_status_porcelain(&String::from_utf8_lossy(&o.stdout))
+                    .into_iter()
+                    .map(|f| f.path)
+                    .collect();
+            }
+        }
+    }
+
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let message = generate_commit_draft(&refs);
+    Json(json!({ "ok": true, "message": message })).into_response()
 }

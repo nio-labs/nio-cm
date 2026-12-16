@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { useMacroStore, type QuickMacro } from '../../stores/macroStore'
 import { useGridStore } from '../../stores/gridStore'
+import { useDeskStore, inferDeskRole } from '../../stores/deskStore'
 import { useWebSocket } from '../../composables/useWebSocket'
+import { detectDangerousCommand } from '../../composables/useCommandGuardrails'
 import Button from '../ui/Button.vue'
 
 const emit = defineEmits<{
@@ -11,6 +13,7 @@ const emit = defineEmits<{
 
 const macroStore = useMacroStore()
 const gridStore = useGridStore()
+const deskStore = useDeskStore()
 const ws = useWebSocket()
 
 const focusedPane = computed(
@@ -24,6 +27,11 @@ const newCommand = ref('')
 function runMacro(m: QuickMacro) {
   const pane = focusedPane.value
   if (!pane || pane.kind === 'app-stream') return
+  const role = inferDeskRole(deskStore.getDesk(pane.deskId || 'local'))
+  const guarded = detectDangerousCommand(m.command, role)
+  if (guarded && typeof window !== 'undefined' && !window.confirm(`[${guarded.title}] Run '${m.command}' on ${role.toUpperCase()} desk?`)) {
+    return
+  }
   const payload = `${m.command}\r`
   ws.sendCommand(
     'pty_write',

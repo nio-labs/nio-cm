@@ -493,6 +493,11 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
         .route("/api/git/checkout", post(worktree::git_checkout_handler))
         .route("/api/git/sync", post(worktree::git_sync_handler))
         .route("/api/git/discard", post(worktree::git_discard_handler))
+        .route("/api/git/compare", get(worktree::git_compare_handler))
+        .route(
+            "/api/git/draft-commit",
+            post(worktree::git_draft_commit_handler),
+        )
         .route("/api/git/commit", post(worktree::git_commit_handler))
         .route(
             "/api/files",
@@ -768,6 +773,7 @@ mod tests {
             "/api/apps/config",
             "/api/git/status",
             "/api/git/branches",
+            "/api/git/compare",
             "/api/git/patch-export?cwd=.",
             "/api/inspector/overview",
             "/api/launcher/discover",

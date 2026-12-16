@@ -14,6 +14,7 @@ import { useTunnelStore } from '../../stores/tunnelStore'
 import { useAlertStore } from '../../stores/alertStore'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { detectListeningPorts, detectQuickReplies, detectSecretAssignment, findFileLineMatches, parseShellSequences, type DetectedSecret } from '../../composables/useShellIntegration'
+import { detectDangerousCommand, type GuardrailMatch } from '../../composables/useCommandGuardrails'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -60,6 +61,30 @@ const quickReplies = computed(() =>
 
 const detectedSecret = ref<DetectedSecret | null>(null)
 const vaultSaveStatus = ref('')
+const pendingGuardrail = ref<{ match: GuardrailMatch; enterData: string } | null>(null)
+
+function confirmGuardedExecution() {
+  if (!pendingGuardrail.value) return
+  const { match, enterData } = pendingGuardrail.value
+  pendingGuardrail.value = null
+  recordSubmittedCommand(match.command)
+  typedLineBuffer = ''
+  ws.sendCommand(
+    'pty_write',
+    { sessionId: props.pane.sessionId, data: enterData },
+    activeDeskId.value
+  ).catch((err) => console.error('pty_write error:', err))
+}
+
+function cancelGuardedExecution() {
+  pendingGuardrail.value = null
+  typedLineBuffer = ''
+  ws.sendCommand(
+    'pty_write',
+    { sessionId: props.pane.sessionId, data: '\x15' },
+    activeDeskId.value
+  ).catch(() => {})
+}
 const detectedPorts = ref<number[]>([])
 const previewTarget = ref<PreviewTarget | null>(null)
 const tunnelStore = useTunnelStore()
@@ -867,6 +892,15 @@ onMounted(async () => {
         nioExitWasInterrupted = false
       }
     }
+    if (data.includes('\r') || data.includes('\n')) {
+      const parts = data.split(/\r?\n|\r/)
+      const candidate = typedLineBuffer + (parts[0] || '')
+      const guarded = detectDangerousCommand(candidate, activeDeskRole.value)
+      if (guarded) {
+        pendingGuardrail.value = { match: guarded, enterData: data }
+        return
+      }
+    }
     ws.sendCommand(
       'pty_write',
       {
@@ -882,7 +916,16 @@ onMounted(async () => {
           peer.kind !== 'app-stream' &&
           gridStore.broadcastPaneIds.includes(peer.id)
         ) {
-          ws.sendCommand(
+          if (data.includes('\r') || data.includes('\n')) {
+      const parts = data.split(/\r?\n|\r/)
+      const candidate = typedLineBuffer + (parts[0] || '')
+      const guarded = detectDangerousCommand(candidate, activeDeskRole.value)
+      if (guarded) {
+        pendingGuardrail.value = { match: guarded, enterData: data }
+        return
+      }
+    }
+    ws.sendCommand(
             'pty_write',
             { sessionId: peer.sessionId, data },
             peer.deskId || 'local'
@@ -1957,5 +2000,28 @@ async function pasteLatestFromDeskClipboard() {
       @close="showDiffModal = false"
       @openEditor="(p, line) => { showDiffModal = false; editorInitialFile = p; editorInitialLine = line; showCodeEditorModal = true }"
     />
+
+    <AppModal
+      v-if="pendingGuardrail"
+      title="Command Safety Shield"
+      :subtitle="`${deskStore.deskLabel(activeDeskId)} (${activeDeskRole.toUpperCase()})`"
+      maxWidthClass="max-w-md"
+      @close="cancelGuardedExecution"
+    >
+      <div class="space-y-3 text-xs">
+        <div class="flex items-center gap-2">
+          <Badge :variant="pendingGuardrail.match.severity === 'critical' ? 'destructive' : 'default'">
+            {{ pendingGuardrail.match.severity.toUpperCase() }}
+          </Badge>
+          <span class="font-semibold text-foreground">{{ pendingGuardrail.match.title }}</span>
+        </div>
+        <p class="text-muted-foreground">{{ pendingGuardrail.match.reason }}</p>
+        <pre class="rounded border border-destructive/40 bg-destructive/10 p-2 font-mono text-[11px] text-foreground whitespace-pre-wrap">{{ pendingGuardrail.match.command }}</pre>
+      </div>
+      <template #footer>
+        <Button variant="ghost" size="sm" @click="cancelGuardedExecution">Cancel &amp; Clear</Button>
+        <Button variant="destructive" size="sm" @click="confirmGuardedExecution">Execute Anyway</Button>
+      </template>
+    </AppModal>
   </div>
 </template>

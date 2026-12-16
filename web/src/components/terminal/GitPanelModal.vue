@@ -38,6 +38,10 @@ const branch = ref('')
 const branches = ref<string[]>([])
 const newBranchName = ref('')
 const showNewBranch = ref(false)
+const showCompare = ref(false)
+const compareBase = ref('main')
+const compareCommits = ref<string[]>([])
+const compareDiffStat = ref('')
 const confirmDiscardPath = ref<string | null>(null)
 const files = ref<GitFileEntry[]>([])
 const selectedFile = ref<GitFileEntry | null>(null)
@@ -164,6 +168,67 @@ async function discardFile(f: GitFileEntry) {
     confirmDiscardPath.value = null
     statusMsg.value = `Discarded ${f.path}`
     await loadStatus()
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function loadCompare() {
+  busyAction.value = true
+  error.value = ''
+  try {
+    const res = await fetch(
+      deskStore.deskHttpUrl(
+        activeDeskId.value,
+        `/api/git/compare?cwd=${encodeURIComponent(activeCwd.value)}&base=${encodeURIComponent(compareBase.value)}`
+      )
+    )
+    const data = await res.json()
+    if (res.ok && data?.ok) {
+      compareBase.value = data.base || compareBase.value
+      compareCommits.value = Array.isArray(data.commits) ? data.commits : []
+      compareDiffStat.value = data.diff_stat || ''
+    } else {
+      error.value = data?.error || 'Compare failed'
+    }
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function copyPrSummary() {
+  const lines = [
+    `## Branch: ${branch.value || 'HEAD'} → ${compareBase.value}`,
+    '',
+    '### Commits',
+    ...(compareCommits.value.length ? compareCommits.value.map((c) => `- ${c}`) : ['- (no commits ahead)']),
+    '',
+    '### Diff Stat',
+    '```',
+    compareDiffStat.value || '(no diff)',
+    '```',
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    statusMsg.value = 'Copied PR summary to clipboard!'
+  } catch {
+    error.value = 'Clipboard copy failed'
+  }
+}
+
+async function draftCommitMessage() {
+  busyAction.value = true
+  error.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/git/draft-commit'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: activeCwd.value }),
+    })
+    const data = await res.json()
+    if (res.ok && data?.ok && data.message) {
+      commitMessage.value = data.message
+    }
   } finally {
     busyAction.value = false
   }
@@ -309,6 +374,13 @@ onMounted(() => {
           <Button variant="ghost" size="sm" @click="showNewBranch = !showNewBranch">+ Branch</Button>
           <Button variant="outline" size="sm" :disabled="busyAction" @click="syncRepo('fetch')">Fetch</Button>
           <Button variant="outline" size="sm" :disabled="busyAction" @click="syncRepo('pull')">Pull</Button>
+          <Button
+            :variant="showCompare ? 'secondary' : 'outline'"
+            size="sm"
+            @click="showCompare = !showCompare; if (showCompare) loadCompare()"
+          >
+            Compare
+          </Button>
           <Button variant="outline" size="sm" :disabled="busyAction" @click="toggleStage('*', true)">
             Stage All
           </Button>
@@ -332,6 +404,22 @@ onMounted(() => {
         <Button variant="default" size="sm" :disabled="busyAction || !newBranchName.trim()" @click="checkoutBranch(newBranchName, true)">
           Create & Checkout
         </Button>
+      </div>
+
+      <div v-if="showCompare" class="rounded border border-border bg-muted/20 p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-foreground">
+            Compare {{ branch || 'HEAD' }} vs {{ compareBase }} ({{ compareCommits.length }} commit(s) ahead)
+          </span>
+          <div class="flex items-center gap-1.5">
+            <Button variant="outline" size="sm" @click="copyPrSummary">Copy PR Summary</Button>
+            <Button variant="ghost" size="sm" @click="loadCompare">Refresh</Button>
+          </div>
+        </div>
+        <div v-if="compareCommits.length" class="max-h-24 overflow-y-auto font-mono text-[11px] space-y-0.5">
+          <div v-for="(c, i) in compareCommits" :key="i" class="text-foreground/90">{{ c }}</div>
+        </div>
+        <pre v-if="compareDiffStat" class="max-h-24 overflow-auto font-mono text-[10px] text-muted-foreground whitespace-pre-wrap">{{ compareDiffStat }}</pre>
       </div>
 
       <div v-if="error" class="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
@@ -471,6 +559,15 @@ onMounted(() => {
           placeholder="Commit message (e.g. feat: add global search)…"
           class="flex-1 min-w-[200px] h-8 px-2.5 rounded-md border border-border bg-background text-xs outline-none focus:border-primary"
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          :disabled="busyAction"
+          title="Generate conventional commit message from changes"
+          @click="draftCommitMessage"
+        >
+          Draft
+        </Button>
         <Button
           variant="outline"
           size="sm"
