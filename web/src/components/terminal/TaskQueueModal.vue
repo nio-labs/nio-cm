@@ -76,8 +76,8 @@ function addPrompt() {
               class="h-8 rounded-md border border-border bg-background px-2 text-xs outline-none focus:border-primary"
             >
               <option value="">Any Agent (Best Resource)</option>
-              <option value="agy">AGY (agy)</option>
               <option value="nio">NioAI (nio)</option>
+              <option value="agy">AGY (agy)</option>
               <option value="codex">Codex</option>
               <option value="claude">Claude Code</option>
               <option value="opencode">OpenCode</option>
@@ -115,7 +115,7 @@ function addPrompt() {
           Agent Panes Ranked by Desk Resources ({{ agentPanes.length }})
         </div>
         <div v-if="agentPanes.length === 0" class="text-[11px] text-muted-foreground">
-          No agent panes open in this workspace yet. Spawn an agent pane (AGY, Codex, Claude, etc.) to auto-dispatch.
+          No agent panes open in this workspace yet. Spawn an agent pane (NioAI, Codex, Claude, etc.) to auto-dispatch.
         </div>
         <div v-else class="flex flex-wrap gap-1.5">
           <div

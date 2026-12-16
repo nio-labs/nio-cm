@@ -25,7 +25,7 @@ const contenders = reactive<BakeoffContenderInput[]>([
   { id: 'B', agent: 'codex', desk_id: 'local', model: '', extra_flags: '', use_gpu_hub: false },
 ])
 
-const AGENTS = ['agy', 'nio', 'claude', 'codex', 'gemini', 'opencode', 'aider']
+const AGENTS = ['nio', 'agy', 'claude', 'codex', 'gemini', 'opencode', 'aider']
 
 onMounted(async () => {
   await bakeoffStore.loadRuns()

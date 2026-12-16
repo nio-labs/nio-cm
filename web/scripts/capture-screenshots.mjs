@@ -36,10 +36,13 @@ async function main() {
       }
     })
 
-    // Seed Tokyo Night dark theme
+    // Seed Tokyo Night dark theme and AGY for screenshot showcase
     await page.addInitScript(() => {
       try {
-        localStorage.setItem('niocm_settings', JSON.stringify({ terminalTheme: 'tokyo-night' }))
+        localStorage.setItem(
+          'niocm_settings',
+          JSON.stringify({ terminalTheme: 'tokyo-night', defaultAgent: 'agy' })
+        )
       } catch {}
     })
 
@@ -111,7 +114,10 @@ async function main() {
     const mobilePage = await mobileContext.newPage()
     await mobilePage.addInitScript(() => {
       try {
-        localStorage.setItem('niocm_settings', JSON.stringify({ terminalTheme: 'tokyo-night' }))
+        localStorage.setItem(
+          'niocm_settings',
+          JSON.stringify({ terminalTheme: 'tokyo-night', defaultAgent: 'agy' })
+        )
       } catch {}
     })
     await mobilePage.goto(baseUrl, { waitUntil: 'networkidle' })

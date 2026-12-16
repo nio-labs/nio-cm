@@ -77,7 +77,7 @@ const stages = ref<StageForm[]>([
     title: 'Verifying',
     required: false,
     enabled: true,
-    agent: 'agy',
+    agent: 'nio',
     deskId: 'local',
     model: '',
     extraFlags: '',
@@ -99,8 +99,8 @@ const stages = ref<StageForm[]>([
 ])
 
 const AGENT_CHOICES = [
-  { id: 'agy', label: 'AGY (agy)' },
   { id: 'nio', label: 'NioAI (nio)' },
+  { id: 'agy', label: 'AGY (agy)' },
   { id: 'claude', label: 'Claude Code (claude)' },
   { id: 'codex', label: 'Codex CLI (codex)' },
   { id: 'gemini', label: 'Gemini CLI (gemini)' },

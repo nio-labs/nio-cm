@@ -460,15 +460,19 @@ pub fn search_files_filtered_sync(
     matches
 }
 
+pub struct ReplaceFilesOptions<'a> {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub include_glob: Option<&'a str>,
+    pub exclude_glob: Option<&'a str>,
+    pub dry_run: bool,
+}
+
 pub fn replace_files_sync(
     root: &Path,
     query: &str,
     replace_with: &str,
-    case_sensitive: bool,
-    whole_word: bool,
-    include_glob: Option<&str>,
-    exclude_glob: Option<&str>,
-    dry_run: bool,
+    opts: ReplaceFilesOptions<'_>,
 ) -> Vec<FileReplaceSummary> {
     let q = query.trim();
     if q.is_empty() || !root.is_dir() {
@@ -478,7 +482,7 @@ pub fn replace_files_sync(
     walk_tree(root, root, 0, "", 2500, &mut candidates);
     let mut summaries = Vec::new();
     for rel in candidates {
-        if !passes_globs(&rel, include_glob, exclude_glob) {
+        if !passes_globs(&rel, opts.include_glob, opts.exclude_glob) {
             continue;
         }
         let full = root.join(&rel);
@@ -500,12 +504,12 @@ pub fn replace_files_sync(
         let mut count = 0usize;
         let mut out = String::with_capacity(content.len());
         let mut cursor = 0usize;
-        let hay = if case_sensitive {
+        let hay = if opts.case_sensitive {
             content.clone()
         } else {
             content.to_lowercase()
         };
-        let needle = if case_sensitive {
+        let needle = if opts.case_sensitive {
             q.to_string()
         } else {
             q.to_lowercase()
@@ -517,7 +521,7 @@ pub fn replace_files_sync(
         while let Some(pos) = hay[cursor..].find(&needle) {
             let abs = cursor + pos;
             let end = abs + needle.len();
-            let word_ok = if whole_word {
+            let word_ok = if opts.whole_word {
                 let left_ok = abs == 0 || !is_word_boundary_char(bytes_ref[abs - 1]);
                 let right_ok = end >= bytes_ref.len() || !is_word_boundary_char(bytes_ref[end]);
                 left_ok && right_ok
@@ -535,7 +539,7 @@ pub fn replace_files_sync(
         }
         if count > 0 {
             out.push_str(&content[cursor..]);
-            if !dry_run {
+            if !opts.dry_run {
                 let _ = fs::write(&full, out);
             }
             summaries.push(FileReplaceSummary {
@@ -603,7 +607,18 @@ pub async fn replace_files_handler(
     let exc = req.exclude_glob;
     let dry = req.dry_run.unwrap_or(false);
     let files = tokio::task::spawn_blocking(move || {
-        replace_files_sync(&root, &q, &rw, cs, ww, inc.as_deref(), exc.as_deref(), dry)
+        replace_files_sync(
+            &root,
+            &q,
+            &rw,
+            ReplaceFilesOptions {
+                case_sensitive: cs,
+                whole_word: ww,
+                include_glob: inc.as_deref(),
+                exclude_glob: exc.as_deref(),
+                dry_run: dry,
+            },
+        )
     })
     .await
     .unwrap_or_default();
@@ -830,11 +845,13 @@ mod tests {
             &tmp,
             "Hello NioCM",
             "Hi NioCM",
-            true,
-            true,
-            Some("*.ts"),
-            None,
-            false,
+            ReplaceFilesOptions {
+                case_sensitive: true,
+                whole_word: true,
+                include_glob: Some("*.ts"),
+                exclude_glob: None,
+                dry_run: false,
+            },
         );
         assert_eq!(replaced.len(), 1);
         assert_eq!(replaced[0].replacements, 1);

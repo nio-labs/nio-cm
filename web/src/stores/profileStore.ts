@@ -31,23 +31,23 @@ const STORAGE_KEY = 'niocm_layout_profiles'
 const BUILTIN_PROFILES: LayoutProfile[] = [
   {
     id: 'builtin-agent-pair',
-    name: 'Agent Pair (AGY + Shell)',
-    description: '2-pane split with AGY on the left and a local shell on the right',
+    name: 'Agent Pair (NioAI + Shell)',
+    description: '2-pane split with NioAI on the left and a local shell on the right',
     builtin: true,
     createdAt: 0,
     panes: [
-      { title: 'AGY', shell: 'agy', cwd: '~', deskId: 'local' },
+      { title: 'NioAI', shell: 'nio', cwd: '~', deskId: 'local' },
       { title: 'Shell', shell: 'bash', cwd: '~', deskId: 'local' },
     ],
   },
   {
     id: 'builtin-tri-agent',
     name: 'Tri-Agent Swarm',
-    description: '3 parallel panes: AGY + Claude + Codex',
+    description: '3 parallel panes: NioAI + Claude + Codex',
     builtin: true,
     createdAt: 0,
     panes: [
-      { title: 'AGY', shell: 'agy', cwd: '~', deskId: 'local' },
+      { title: 'NioAI', shell: 'nio', cwd: '~', deskId: 'local' },
       { title: 'Claude', shell: 'claude', cwd: '~', deskId: 'local' },
       { title: 'Codex', shell: 'codex', cwd: '~', deskId: 'local' },
     ],
