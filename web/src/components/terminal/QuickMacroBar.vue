@@ -23,15 +23,11 @@ const focusedPane = computed(
 const adding = ref(false)
 const newLabel = ref('')
 const newCommand = ref('')
+const pendingConfirm = ref<{ macro: QuickMacro; title: string; role: string } | null>(null)
 
-function runMacro(m: QuickMacro) {
+function executeMacro(m: QuickMacro) {
   const pane = focusedPane.value
   if (!pane || pane.kind === 'app-stream') return
-  const role = inferDeskRole(deskStore.getDesk(pane.deskId || 'local'))
-  const guarded = detectDangerousCommand(m.command, role)
-  if (guarded && typeof window !== 'undefined' && !window.confirm(`[${guarded.title}] Run '${m.command}' on ${role.toUpperCase()} desk?`)) {
-    return
-  }
   const payload = `${m.command}\r`
   ws.sendCommand(
     'pty_write',
@@ -54,6 +50,25 @@ function runMacro(m: QuickMacro) {
       }
     }
   }
+}
+
+function runMacro(m: QuickMacro) {
+  const pane = focusedPane.value
+  if (!pane || pane.kind === 'app-stream') return
+  const role = inferDeskRole(deskStore.getDesk(pane.deskId || 'local'))
+  const guarded = detectDangerousCommand(m.command, role)
+  if (guarded) {
+    pendingConfirm.value = { macro: m, title: guarded.title, role }
+    return
+  }
+  executeMacro(m)
+}
+
+function confirmPendingMacro() {
+  if (!pendingConfirm.value) return
+  const target = pendingConfirm.value.macro
+  pendingConfirm.value = null
+  executeMacro(target)
 }
 
 function submitNewMacro() {
@@ -110,6 +125,15 @@ function submitNewMacro() {
       <Button variant="ghost" size="sm" @click="adding = false">Cancel</Button>
     </template>
     <Button v-else variant="ghost" size="sm" @click="adding = true">+ Macro</Button>
+
+    <div
+      v-if="pendingConfirm"
+      class="inline-flex items-center gap-1.5 rounded border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 shrink-0"
+    >
+      <span>[{{ pendingConfirm.title }}] Run on {{ pendingConfirm.role.toUpperCase() }}?</span>
+      <Button variant="destructive" size="sm" class="h-5 px-1.5 text-[10px]" @click="confirmPendingMacro">Confirm</Button>
+      <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="pendingConfirm = null">Cancel</Button>
+    </div>
 
     <button
       type="button"

@@ -43,14 +43,14 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByPlaceholder(/Type @desk/i).fill('Git')
     await page.getByText('Open Git Stage & Diff Panel').click()
     await expect(page.getByText('Git Stage & Diff Panel')).toBeVisible()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.keyboard.press('Escape')
 
     // Open Desk Process, Port & Log Inspector from Command Palette
     await page.keyboard.press('Control+k')
     await page.getByPlaceholder(/Type @desk/i).fill('Inspector')
     await page.getByText('Open Desk Process, Port & Log Inspector').click()
     await expect(page.getByText('Desk Process, Port & Log Inspector')).toBeVisible()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.keyboard.press('Escape')
 
     // Toggle Workspace File Explorer and open Project Scripts & Compose Launcher
     await page.keyboard.press('Control+k')
@@ -82,5 +82,43 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByPlaceholder(/Type @desk/i).fill('Macro')
     await page.getByText('Toggle Pinned Quick-Macro Bar').click()
     await expect(page.getByText('Macros', { exact: true }).last()).toBeVisible()
+  })
+
+  test('renders collapsible folder tree in Workspace Files and auto-expands on filter', async ({
+    page,
+  }) => {
+    await page.route('**/api/files/tree*', (route) => {
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          files: ['README.md', 'src/main.ts', 'src/components/AppModal.vue'],
+        }),
+      })
+    })
+
+    await page.goto('/')
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Explorer')
+    await page.getByText('Toggle Workspace File Explorer').click()
+
+    await expect(page.getByText('Workspace Files')).toBeVisible()
+    // Top-level folder 'src' and root file 'README.md' visible; nested 'AppModal.vue' collapsed
+    await expect(page.getByRole('button', { name: 'src', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'AppModal.vue', exact: true })).toHaveCount(0)
+
+    // Expand 'src' -> 'components' -> 'AppModal.vue'
+    await page.getByRole('button', { name: 'src', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'components', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'components', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'AppModal.vue', exact: true })).toBeVisible()
+
+    // Collapse 'src', then filter to auto-expand matching nested file
+    await page.getByRole('button', { name: 'src', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'AppModal.vue', exact: true })).toHaveCount(0)
+    await page.getByPlaceholder(/Filter files/i).fill('AppModal')
+    await expect(page.getByRole('button', { name: 'AppModal.vue', exact: true })).toBeVisible()
   })
 })
