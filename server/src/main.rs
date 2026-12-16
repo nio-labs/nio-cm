@@ -475,6 +475,10 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
                 .delete(history::clear_history_handler),
         )
         .route("/api/files/tree", get(files::list_file_tree_handler))
+        .route("/api/files/search", post(files::search_files_handler))
+        .route("/api/git/status", get(worktree::git_status_handler))
+        .route("/api/git/file-diff", get(worktree::git_file_diff_handler))
+        .route("/api/git/commit", post(worktree::git_commit_handler))
         .route(
             "/api/files",
             get(files::download_file_handler)
@@ -747,6 +751,7 @@ mod tests {
             "/api/fleet/circuit",
             "/api/relay/status",
             "/api/apps/config",
+            "/api/git/status",
             "/api/git/patch-export?cwd=.",
         ] {
             let unauth = app

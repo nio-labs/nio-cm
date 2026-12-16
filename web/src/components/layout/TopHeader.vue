@@ -33,6 +33,8 @@ const CheckpointsModal = defineAsyncComponent(() => import('../terminal/Checkpoi
 const VoicePromptModal = defineAsyncComponent(() => import('../terminal/VoicePromptModal.vue'))
 const FleetRunnerModal = defineAsyncComponent(() => import('../terminal/FleetRunnerModal.vue'))
 const AppsPickerModal = defineAsyncComponent(() => import('../terminal/AppsPickerModal.vue'))
+const GlobalSearchModal = defineAsyncComponent(() => import('../terminal/GlobalSearchModal.vue'))
+const GitPanelModal = defineAsyncComponent(() => import('../terminal/GitPanelModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -69,6 +71,8 @@ const showCheckpointsModal = ref(false)
 const showVoiceModal = ref(false)
 const showFleetModal = ref(false)
 const showAppsModal = ref(false)
+const showGlobalSearchModal = ref(false)
+const showGitPanelModal = ref(false)
 const appsInitialDeskId = ref('')
 const appsInitialQuery = ref('')
 const appAllowlistInput = ref('')
@@ -156,8 +160,15 @@ async function saveGpuConfig() {
 }
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
-  if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey) return
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return
   const key = ev.key.toLowerCase()
+  if (ev.shiftKey) {
+    if (key === 'f') {
+      ev.preventDefault()
+      showGlobalSearchModal.value = !showGlobalSearchModal.value
+    }
+    return
+  }
   if (key === 'k') {
     ev.preventDefault()
     showCommandPalette.value = !showCommandPalette.value
@@ -533,6 +544,17 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Fleet</span>
+      </Button>
+
+      <!-- Git Stage & Diff Panel -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showGitPanelModal = !showGitPanelModal"
+        title="Git Stage, Diff, Commit & Push"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Git</span>
       </Button>
 
       <!-- Push-to-Talk Prompt Bar -->
@@ -1148,6 +1170,8 @@ function saveEdit() {
       @openVoice="showVoiceModal = true"
       @openFleet="showFleetModal = true"
       @openApps="handleOpenApps"
+      @openGlobalSearch="showGlobalSearchModal = true"
+      @openGitPanel="showGitPanelModal = true"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1175,6 +1199,8 @@ function saveEdit() {
       :initialQuery="appsInitialQuery"
       @close="showAppsModal = false"
     />
+    <GlobalSearchModal v-if="showGlobalSearchModal" @close="showGlobalSearchModal = false" />
+    <GitPanelModal v-if="showGitPanelModal" @close="showGitPanelModal = false" />
   </header>
 </template>
 

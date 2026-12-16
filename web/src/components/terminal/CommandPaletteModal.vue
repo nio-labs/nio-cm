@@ -36,6 +36,8 @@ const emit = defineEmits<{
   (e: 'openBakeoff'): void
   (e: 'openFleet'): void
   (e: 'openApps', payload?: { deskId?: string; query?: string }): void
+  (e: 'openGlobalSearch'): void
+  (e: 'openGitPanel'): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
   (e: 'openSettings'): void
@@ -251,6 +253,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Desk Apps & Window Control',
       subtitle: 'Search, launch, focus, resize, or close GUI apps across Desks',
       run: () => emit('openApps'),
+    },
+    {
+      id: 'act-global-search',
+      category: 'Action',
+      title: 'Global Code Search (Ctrl+Shift+F)',
+      subtitle: 'Search text across workspace files on the active Desk',
+      run: () => emit('openGlobalSearch'),
+    },
+    {
+      id: 'act-git-panel',
+      category: 'Action',
+      title: 'Open Git Stage & Diff Panel',
+      subtitle: 'Inspect diffs, stage/unstage files, commit, and push',
+      run: () => emit('openGitPanel'),
     },
     {
       id: 'act-checkpoints',

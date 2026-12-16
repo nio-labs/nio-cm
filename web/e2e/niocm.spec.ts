@@ -32,5 +32,17 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByText('Open Desk Apps & Window Control').click()
     await expect(page.getByText('Desk Apps & Window Control')).toBeVisible()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Open Global Code Search via Ctrl+Shift+F
+    await page.keyboard.press('Control+Shift+F')
+    await expect(page.getByPlaceholder(/Search text across workspace files/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Open Git Stage & Diff Panel from Command Palette
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Git')
+    await page.getByText('Open Git Stage & Diff Panel').click()
+    await expect(page.getByText('Git Stage & Diff Panel')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
   })
 })

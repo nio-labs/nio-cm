@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     fs,
@@ -233,6 +233,107 @@ pub async fn list_file_tree_handler(
     Json(json!({ "ok": true, "files": files })).into_response()
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FileSearchRequest {
+    pub cwd: Option<String>,
+    pub query: String,
+    pub case_sensitive: Option<bool>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileSearchMatch {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub text: String,
+}
+
+pub fn search_files_sync(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    limit: usize,
+) -> Vec<FileSearchMatch> {
+    let q = query.trim();
+    if q.is_empty() || !root.is_dir() {
+        return Vec::new();
+    }
+    let needle = if case_sensitive {
+        q.to_string()
+    } else {
+        q.to_lowercase()
+    };
+    let mut candidates = Vec::new();
+    walk_tree(root, root, 0, "", 2000, &mut candidates);
+
+    let mut matches = Vec::new();
+    for rel in candidates {
+        if matches.len() >= limit {
+            break;
+        }
+        let full = root.join(&rel);
+        let Ok(meta) = fs::metadata(&full) else {
+            continue;
+        };
+        if meta.len() > 512 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&full) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let content = String::from_utf8_lossy(&bytes);
+        for (idx, line_str) in content.lines().enumerate() {
+            let col_opt = if case_sensitive {
+                line_str.find(&needle)
+            } else {
+                line_str.to_lowercase().find(&needle)
+            };
+            if let Some(col) = col_opt {
+                matches.push(FileSearchMatch {
+                    path: rel.clone(),
+                    line: idx + 1,
+                    column: col + 1,
+                    text: line_str.trim().chars().take(240).collect(),
+                });
+                if matches.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+    matches
+}
+
+pub async fn search_files_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<FileSearchRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
+    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    if !root.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Working directory does not exist" })),
+        )
+            .into_response();
+    }
+    let q = req.query;
+    let cs = req.case_sensitive.unwrap_or(false);
+    let limit = req.limit.unwrap_or(150).clamp(1, 500);
+    let matches = tokio::task::spawn_blocking(move || search_files_sync(&root, &q, cs, limit))
+        .await
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "matches": matches })).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +343,22 @@ mod tests {
         assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
         assert_eq!(sanitize_filename("C:\\temp\\my build.zip"), "my build.zip");
         assert_eq!(sanitize_filename("..."), "upload.bin");
+    }
+
+    #[test]
+    fn search_files_sync_finds_line_and_skips_ignored_dirs() {
+        let tmp = std::env::temp_dir().join(format!("niocm_search_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("node_modules")).unwrap();
+        fs::write(tmp.join("src/app.ts"), "const greeting = 'Hello NioCM';\n").unwrap();
+        fs::write(tmp.join("node_modules/ignored.js"), "Hello NioCM\n").unwrap();
+
+        let hits = search_files_sync(&tmp, "hello niocm", false, 20);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "src/app.ts");
+        assert_eq!(hits[0].line, 1);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

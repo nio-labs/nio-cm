@@ -515,10 +515,17 @@ pub async fn git_stage_handler(
     if !desk::is_authorized(&headers, Some(&query)) {
         return desk::unauthorized_response();
     }
+    let path = req.path.trim();
     let args = if req.unstage {
-        vec!["reset", "HEAD", "--", req.path.trim()]
+        if path == "*" {
+            vec!["reset", "HEAD"]
+        } else {
+            vec!["reset", "HEAD", "--", path]
+        }
+    } else if path == "*" {
+        vec!["add", "-A"]
     } else {
-        vec!["add", "--", req.path.trim()]
+        vec!["add", "--", path]
     };
     let out = Command::new("git")
         .args(args)
@@ -990,5 +997,240 @@ mod tests {
         });
         assert!(res.is_err());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_git_status_porcelain_reads_staged_and_unstaged() {
+        let raw = "M  src/main.rs\n M web/App.vue\nMM README.md\n?? new.txt\n";
+        let files = parse_git_status_porcelain(raw);
+        assert_eq!(files.len(), 4);
+        assert!(files[0].staged && !files[0].unstaged);
+        assert!(!files[1].staged && files[1].unstaged);
+        assert!(files[2].staged && files[2].unstaged);
+        assert!(!files[3].staged && files[3].unstaged);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v0.8.3: Interactive Git Stage / Diff / Commit / Push
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GitStatusFile {
+    pub path: String,
+    pub index_status: String,
+    pub worktree_status: String,
+    pub staged: bool,
+    pub unstaged: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitCwdQuery {
+    pub token: Option<String>,
+    pub cwd: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitFileDiffQuery {
+    pub token: Option<String>,
+    pub cwd: Option<String>,
+    pub path: String,
+    pub staged: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitCommitRequest {
+    pub cwd: Option<String>,
+    pub message: String,
+    pub push: Option<bool>,
+}
+
+pub fn parse_git_status_porcelain(raw: &str) -> Vec<GitStatusFile> {
+    raw.lines()
+        .filter_map(|line| {
+            if line.len() < 4 {
+                return None;
+            }
+            let bytes = line.as_bytes();
+            let x = (bytes[0] as char).to_string();
+            let y = (bytes[1] as char).to_string();
+            let path = line[3..].trim().trim_matches('"').to_string();
+            if path.is_empty() {
+                return None;
+            }
+            let untracked = x == "?" && y == "?";
+            let staged = !untracked && x != " ";
+            let unstaged = untracked || y != " ";
+            Some(GitStatusFile {
+                path,
+                index_status: x,
+                worktree_status: y,
+                staged,
+                unstaged,
+            })
+        })
+        .collect()
+}
+
+pub async fn git_status_handler(headers: HeaderMap, Query(query): Query<GitCwdQuery>) -> Response {
+    let tq = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&tq)) {
+        return desk::unauthorized_response();
+    }
+    let cwd = query.cwd.unwrap_or_else(|| ".".to_string());
+    let dir = PathBuf::from(if cwd.trim().is_empty() {
+        "."
+    } else {
+        cwd.trim()
+    });
+    if !dir.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Working directory does not exist" })),
+        )
+            .into_response();
+    }
+
+    let branch = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+
+    let out = Command::new("git")
+        .args(["status", "--porcelain=v1"])
+        .current_dir(&dir)
+        .output();
+
+    match out {
+        Ok(o) if o.status.success() => {
+            let files = parse_git_status_porcelain(&String::from_utf8_lossy(&o.stdout));
+            Json(json!({ "ok": true, "branch": branch, "files": files })).into_response()
+        }
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git status failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_file_diff_handler(
+    headers: HeaderMap,
+    Query(query): Query<GitFileDiffQuery>,
+) -> Response {
+    let tq = desk::TokenQuery {
+        token: query.token.clone(),
+    };
+    if !desk::is_authorized(&headers, Some(&tq)) {
+        return desk::unauthorized_response();
+    }
+    let cwd = query.cwd.unwrap_or_else(|| ".".to_string());
+    let dir = PathBuf::from(if cwd.trim().is_empty() {
+        "."
+    } else {
+        cwd.trim()
+    });
+    let rel = query.path.trim().to_string();
+    let mut args = vec!["diff".to_string()];
+    if query.staged.unwrap_or(false) {
+        args.push("--cached".to_string());
+    }
+    args.push("--".to_string());
+    args.push(rel.clone());
+
+    let out = Command::new("git").args(&args).current_dir(&dir).output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let mut diff = String::from_utf8_lossy(&o.stdout).to_string();
+            if diff.trim().is_empty() {
+                let candidate = dir.join(&rel);
+                if candidate.is_file() {
+                    if let Ok(content) = std::fs::read_to_string(&candidate) {
+                        diff = content
+                            .lines()
+                            .take(200)
+                            .map(|l| format!("+{l}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                    }
+                }
+            }
+            Json(json!({ "ok": true, "diff": diff })).into_response()
+        }
+        _ => Json(json!({ "ok": false, "diff": "" })).into_response(),
+    }
+}
+
+pub async fn git_commit_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitCommitRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let msg = req.message.trim().to_string();
+    if msg.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Commit message is required" })),
+        )
+            .into_response();
+    }
+    let cwd = req.cwd.unwrap_or_else(|| ".".to_string());
+    let dir = PathBuf::from(if cwd.trim().is_empty() {
+        "."
+    } else {
+        cwd.trim()
+    });
+    let out = Command::new("git")
+        .args(["commit", "-m", &msg])
+        .current_dir(&dir)
+        .output();
+
+    match out {
+        Ok(o) if o.status.success() => {
+            if req.push.unwrap_or(false) {
+                let push_out = Command::new("git")
+                    .args(["push"])
+                    .current_dir(&dir)
+                    .output();
+                if let Ok(po) = push_out {
+                    if !po.status.success() {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({
+                                "ok": false,
+                                "error": format!("Committed, but git push failed: {}", String::from_utf8_lossy(&po.stderr).trim())
+                            })),
+                        )
+                            .into_response();
+                    }
+                }
+            }
+            Json(json!({ "ok": true, "output": String::from_utf8_lossy(&o.stdout).trim() }))
+                .into_response()
+        }
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git commit failed: {e}") })),
+        )
+            .into_response(),
     }
 }
