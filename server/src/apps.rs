@@ -16,7 +16,6 @@ use std::{
     collections::HashSet,
     fs,
     hash::{Hash, Hasher},
-    io::{BufRead, BufReader, Write},
     path::{Path as StdPath, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -26,6 +25,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "windows")]
+use std::io::{BufRead, BufReader, Write};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppStreamConfig {
@@ -482,7 +484,7 @@ fn control_window_sync(req: &ControlWindowRequest) -> Result<(), String> {
             _ => unreachable!(),
         };
         status.map_err(|e| format!("Window control failed: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -503,6 +505,7 @@ pub struct AppStreamQuery {
     pub st: Option<String>,
 }
 
+#[allow(dead_code)]
 pub fn map_windows_sendkeys(
     key: &str,
     ctrl_or_meta: bool,
