@@ -60,8 +60,8 @@ export const DEFAULT_SHELL_BY_OS: Record<DeskOs, string> = {
 }
 
 export const AGENT_OPTIONS: AgentOption[] = [
-  { id: 'nio', label: 'NioAI (Default)', shortLabel: 'NioAI', command: 'nio' },
-  { id: 'agy', label: 'AGY (Antigravity)', shortLabel: 'AGY', command: 'agy' },
+  { id: 'agy', label: 'AGY (Default)', shortLabel: 'AGY', command: 'agy' },
+  { id: 'nio', label: 'NioAI', shortLabel: 'NioAI', command: 'nio' },
   { id: 'codex', label: 'Codex CLI', shortLabel: 'Codex', command: 'codex' },
   { id: 'claude', label: 'Claude Code', shortLabel: 'Claude', command: 'claude' },
   { id: 'cline', label: 'Cline', shortLabel: 'Cline', command: 'cline' },
@@ -97,7 +97,7 @@ export const FONT_FAMILIES: FontFamilyOption[] = [
 export const DEFAULT_FONT = FONT_FAMILIES[0].value
 
 export const useSettingsStore = defineStore('settings', () => {
-  const defaultAgent = ref<string>('nio')
+  const defaultAgent = ref<string>('agy')
   const customAgentCommand = ref<string>('')
   const defaultShellByOs = ref<Record<DeskOs, string>>({ ...DEFAULT_SHELL_BY_OS })
   const terminalTheme = ref<string>('aurora-light')
@@ -328,7 +328,7 @@ const THEME_ACCENTS: Record<string, string> = {
   }
 
   function resetSettings() {
-    defaultAgent.value = 'nio'
+    defaultAgent.value = 'agy'
     customAgentCommand.value = ''
     defaultShellByOs.value = { ...DEFAULT_SHELL_BY_OS }
     terminalTheme.value = 'aurora-light'
@@ -398,9 +398,9 @@ const THEME_ACCENTS: Record<string, string> = {
 
   const activeAgentCommand = computed(() => {
     if (defaultAgent.value === 'custom') {
-      return customAgentCommand.value.trim() || 'nio'
+      return customAgentCommand.value.trim() || 'agy'
     }
-    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.command || 'nio'
+    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.command || 'agy'
   })
 
   const activeAgentLabel = computed(() => {
@@ -408,7 +408,7 @@ const THEME_ACCENTS: Record<string, string> = {
       const cmd = customAgentCommand.value.trim()
       return cmd || 'Custom Agent'
     }
-    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.shortLabel || 'NioAI'
+    return AGENT_OPTIONS.find((a) => a.id === defaultAgent.value)?.shortLabel || 'AGY'
   })
 
   function isAgentCommand(shell?: string): boolean {

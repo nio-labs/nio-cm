@@ -76,7 +76,7 @@ async function handleApply(id: string, mode: 'replace' | 'new_workspace') {
             <input
               v-model="profileName"
               type="text"
-              placeholder="e.g. Fullstack Dev + NioAI"
+              placeholder="e.g. Fullstack Dev + AGY"
               class="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
             />
           </label>

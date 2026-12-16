@@ -104,7 +104,7 @@ export const useGridStore = defineStore('grid', () => {
   }
 
   function addPane(
-    shell: string = 'nio',
+    shell: string = settingsStore.activeAgentCommand,
     args?: string[],
     title?: string,
     cwd?: string,

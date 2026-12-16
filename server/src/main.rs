@@ -228,7 +228,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "│  ➜ WebSocket:   ws://{}:{}/ws{:<4}              │",
         display_host, port, ""
     );
-    println!("│  ➜ Core Agent:  NioAI (nio)                            │");
+    println!("│  ➜ Core Agent:  AGY (agy) / NioAI (nio)                │");
     println!("│                                                        │");
     println!("└────────────────────────────────────────────────────────┘");
 

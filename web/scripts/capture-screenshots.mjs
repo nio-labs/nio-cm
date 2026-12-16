@@ -57,7 +57,13 @@ async function main() {
       })
       window.scrollTo(0, 0)
     })
-    await page.waitForTimeout(1000)
+    // Wait until every pane finishes starting its shell / agent (no "Starting …" spinner)
+    await page.waitForFunction(
+      () => !Array.from(document.querySelectorAll('span')).some((el) => /^Starting .*…$/.test(el.textContent?.trim() || '')),
+      null,
+      { timeout: 15000 }
+    ).catch(() => {})
+    await page.waitForTimeout(1500)
 
     await page.screenshot({ path: resolve(outDir, 'workspace.png') })
     console.log('Saved workspace.png')
@@ -109,7 +115,12 @@ async function main() {
       } catch {}
     })
     await mobilePage.goto(baseUrl, { waitUntil: 'networkidle' })
-    await mobilePage.waitForTimeout(1200)
+    await mobilePage.waitForFunction(
+      () => !Array.from(document.querySelectorAll('span')).some((el) => /^Starting .*…$/.test(el.textContent?.trim() || '')),
+      null,
+      { timeout: 15000 }
+    ).catch(() => {})
+    await mobilePage.waitForTimeout(1500)
     const collapseBtn = mobilePage.getByText('Collapse sidebar')
     if (await collapseBtn.isVisible().catch(() => false)) {
       await collapseBtn.click()

@@ -376,7 +376,7 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
         <div class="space-y-1 max-w-sm">
           <h3 class="text-base font-normal text-foreground">Welcome to NioCM</h3>
           <p class="text-xs text-muted-foreground leading-relaxed">
-            The Agentic Terminal. Spawn a multi-pane grid with NioAI at the heart of your workflow.
+            The Agentic Terminal. Spawn a multi-pane grid with {{ settingsStore.activeAgentLabel }} at the heart of your workflow.
           </p>
         </div>
 

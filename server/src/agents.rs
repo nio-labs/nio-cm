@@ -35,6 +35,16 @@ struct AgentProbeSpec {
 
 const PROBE_SPECS: &[AgentProbeSpec] = &[
     AgentProbeSpec {
+        id: "agy",
+        label: "AGY (Antigravity)",
+        command: "agy",
+        env_keys: &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        config_dirs: &[".gemini", ".gemini/antigravity-cli"],
+        auth_hint: "Run `agy login` or set GEMINI_API_KEY",
+        install_hint: "Install Antigravity CLI (`agy`)",
+        login_command: "agy login",
+    },
+    AgentProbeSpec {
         id: "nio",
         label: "NioAI",
         command: "nio",

@@ -273,7 +273,11 @@ impl PtyManager {
                         .map(str::to_string);
                     if let Some(found) = first {
                         let lower = found.to_ascii_lowercase();
-                        if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                        if lower.ends_with(".cmd")
+                            || lower.ends_with(".bat")
+                            || lower.ends_with("\\agy.exe")
+                            || lower.ends_with("/agy.exe")
+                        {
                             extra_prefix_args = vec!["/C".to_string(), found];
                             shell_path = "cmd.exe".to_string();
                         } else {
