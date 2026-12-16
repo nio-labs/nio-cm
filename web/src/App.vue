@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import TopHeader from './components/layout/TopHeader.vue'
 import Sidebar from './components/layout/Sidebar.vue'
 import TerminalGrid from './components/terminal/TerminalGrid.vue'
 import SharedPaneGuestView from './components/terminal/SharedPaneGuestView.vue'
 import PwaStatus from './components/layout/PwaStatus.vue'
+const FileExplorerSidebar = defineAsyncComponent(() => import('./components/terminal/FileExplorerSidebar.vue'))
 import { usePwa } from './composables/usePwa'
 import { useSpatialNav } from './composables/useSpatialNav'
 import { useGridStore } from './stores/gridStore'
@@ -23,7 +24,12 @@ interface PendingPair {
   requester_os: string
 }
 const pendingPairs = ref<PendingPair[]>([])
+const showFileExplorer = ref(false)
 let pairPollTimer: ReturnType<typeof setInterval> | null = null
+
+function handleToggleFilesEvent() {
+  showFileExplorer.value = !showFileExplorer.value
+}
 
 async function pollPendingPairs() {
   if (!ws.connected.value) return
@@ -53,6 +59,7 @@ const shareToken = computed(() => {
 })
 
 onMounted(() => {
+  window.addEventListener('nio:toggle-files', handleToggleFilesEvent)
   if (shareToken.value) return
   ws.connect()
   pairPollTimer = setInterval(pollPendingPairs, 4000)
@@ -64,6 +71,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('nio:toggle-files', handleToggleFilesEvent)
   if (pairPollTimer) clearInterval(pairPollTimer)
 })
 </script>
@@ -77,6 +85,7 @@ onUnmounted(() => {
     <!-- Main Workspace: Sidebar + Grid -->
     <div class="flex-1 flex w-full min-h-0 overflow-hidden">
       <Sidebar />
+      <FileExplorerSidebar v-if="showFileExplorer" @close="showFileExplorer = false" />
       <TerminalGrid />
     </div>
 

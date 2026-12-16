@@ -609,6 +609,189 @@ pub async fn replace_files_handler(
     .into_response()
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FileCreateRequest {
+    pub cwd: Option<String>,
+    pub path: String,
+    pub is_dir: Option<bool>,
+    pub content: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FileRenameRequest {
+    pub cwd: Option<String>,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FileDeleteRequest {
+    pub cwd: Option<String>,
+    pub path: String,
+}
+
+pub fn resolve_safe_rel_path(cwd: &Path, rel: &str) -> Result<PathBuf, &'static str> {
+    let trimmed = rel.trim().trim_start_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return Err("Path cannot be empty");
+    }
+    let rel_path = Path::new(trimmed);
+    if rel_path.is_absolute() {
+        return Err("Absolute paths are not allowed");
+    }
+    for comp in rel_path.components() {
+        if matches!(
+            comp,
+            std::path::Component::ParentDir | std::path::Component::Prefix(_)
+        ) {
+            return Err("Parent traversal is not allowed");
+        }
+    }
+    Ok(cwd.join(rel_path))
+}
+
+pub async fn create_file_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<FileCreateRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
+    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let target = match resolve_safe_rel_path(&root, &req.path) {
+        Ok(p) => p,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if target.exists() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Target already exists" })),
+        )
+            .into_response();
+    }
+    if req.is_dir.unwrap_or(false) {
+        if let Err(e) = fs::create_dir_all(&target) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": format!("Failed to create folder: {e}") })),
+            )
+                .into_response();
+        }
+    } else {
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Err(e) = fs::write(&target, req.content.unwrap_or_default()) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": format!("Failed to create file: {e}") })),
+            )
+                .into_response();
+        }
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+pub async fn rename_file_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<FileRenameRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
+    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let from = match resolve_safe_rel_path(&root, &req.from) {
+        Ok(p) => p,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    let to = match resolve_safe_rel_path(&root, &req.to) {
+        Ok(p) => p,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !from.exists() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Source path does not exist" })),
+        )
+            .into_response();
+    }
+    if let Some(parent) = to.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match fs::rename(&from, &to) {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": format!("Rename failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn delete_file_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<FileDeleteRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
+    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    let target = match resolve_safe_rel_path(&root, &req.path) {
+        Ok(p) => p,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !target.exists() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Path does not exist" })),
+        )
+            .into_response();
+    }
+    let res = if target.is_dir() {
+        fs::remove_dir_all(&target)
+    } else {
+        fs::remove_file(&target)
+    };
+    match res {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": format!("Delete failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -650,5 +833,12 @@ mod tests {
         assert!(updated.contains("Hi NioCM"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resolve_safe_rel_path_blocks_traversal() {
+        let base = Path::new("/tmp/workspace");
+        assert!(resolve_safe_rel_path(base, "../secret").is_err());
+        assert!(resolve_safe_rel_path(base, "src/main.rs").is_ok());
     }
 }

@@ -51,5 +51,18 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByText('Open Desk Process, Port & Log Inspector').click()
     await expect(page.getByText('Desk Process, Port & Log Inspector')).toBeVisible()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Toggle Workspace File Explorer and open Project Scripts & Compose Launcher
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Explorer')
+    await page.getByText('Toggle Workspace File Explorer').click()
+    await expect(page.getByText('Workspace Files')).toBeVisible()
+    await page.getByTitle('Close Explorer').click()
+
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Launcher')
+    await page.getByText('Open Project Scripts & Compose Launcher').click()
+    await expect(page.getByText('Project Scripts & Compose Launcher')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
   })
 })

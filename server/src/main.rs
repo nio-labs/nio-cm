@@ -15,6 +15,7 @@ mod gpu;
 mod handoff;
 mod history;
 mod inspector;
+mod launcher;
 mod memory;
 mod nio_setup;
 mod pty;
@@ -476,11 +477,16 @@ fn build_router(state: AppState, dist_dir: Option<PathBuf>) -> Router {
                 .delete(history::clear_history_handler),
         )
         .route("/api/files/tree", get(files::list_file_tree_handler))
+        .route("/api/files/create", post(files::create_file_handler))
+        .route("/api/files/rename", post(files::rename_file_handler))
+        .route("/api/files/delete", post(files::delete_file_handler))
         .route("/api/files/search", post(files::search_files_handler))
         .route("/api/files/replace", post(files::replace_files_handler))
         .route("/api/inspector/overview", get(inspector::overview_handler))
         .route("/api/inspector/kill", post(inspector::kill_process_handler))
         .route("/api/inspector/log-tail", get(inspector::log_tail_handler))
+        .route("/api/launcher/discover", get(launcher::discover_handler))
+        .route("/api/launcher/compose", post(launcher::compose_handler))
         .route("/api/git/status", get(worktree::git_status_handler))
         .route("/api/git/file-diff", get(worktree::git_file_diff_handler))
         .route("/api/git/branches", get(worktree::git_branches_handler))
@@ -764,6 +770,7 @@ mod tests {
             "/api/git/branches",
             "/api/git/patch-export?cwd=.",
             "/api/inspector/overview",
+            "/api/launcher/discover",
         ] {
             let unauth = app
                 .clone()

@@ -39,6 +39,8 @@ const emit = defineEmits<{
   (e: 'openGlobalSearch'): void
   (e: 'openGitPanel'): void
   (e: 'openInspector'): void
+  (e: 'openLauncher'): void
+  (e: 'toggleFiles'): void
   (e: 'toggleBroadcast'): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
@@ -276,6 +278,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Desk Process, Port & Log Inspector',
       subtitle: 'Inspect listening ports, top CPU/RAM processes, and live log tails',
       run: () => emit('openInspector'),
+    },
+    {
+      id: 'act-files-explorer',
+      category: 'Action',
+      title: 'Toggle Workspace File Explorer',
+      subtitle: 'Browse, create, rename, and delete files in the active Desk workspace',
+      run: () => emit('toggleFiles'),
+    },
+    {
+      id: 'act-launcher',
+      category: 'Action',
+      title: 'Open Project Scripts & Compose Launcher',
+      subtitle: 'Run package.json, Cargo, Makefile scripts, or Docker Compose services',
+      run: () => emit('openLauncher'),
     },
     {
       id: 'act-broadcast',

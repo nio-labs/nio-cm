@@ -36,6 +36,7 @@ const AppsPickerModal = defineAsyncComponent(() => import('../terminal/AppsPicke
 const GlobalSearchModal = defineAsyncComponent(() => import('../terminal/GlobalSearchModal.vue'))
 const GitPanelModal = defineAsyncComponent(() => import('../terminal/GitPanelModal.vue'))
 const DeskInspectorModal = defineAsyncComponent(() => import('../terminal/DeskInspectorModal.vue'))
+const ProjectLauncherModal = defineAsyncComponent(() => import('../terminal/ProjectLauncherModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -75,6 +76,11 @@ const showAppsModal = ref(false)
 const showGlobalSearchModal = ref(false)
 const showGitPanelModal = ref(false)
 const showInspectorModal = ref(false)
+const showLauncherModal = ref(false)
+
+function toggleFileExplorer() {
+  window.dispatchEvent(new CustomEvent('nio:toggle-files'))
+}
 const appsInitialDeskId = ref('')
 const appsInitialQuery = ref('')
 const appAllowlistInput = ref('')
@@ -546,6 +552,28 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Fleet</span>
+      </Button>
+
+      <!-- Workspace Files Explorer -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="toggleFileExplorer"
+        title="Toggle Workspace File Explorer"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Files</span>
+      </Button>
+
+      <!-- Project Scripts & Compose Launcher -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showLauncherModal = !showLauncherModal"
+        title="Project Scripts & Docker Compose Launcher"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Scripts</span>
       </Button>
 
       <!-- Git Stage & Diff Panel -->
@@ -1197,6 +1225,8 @@ function saveEdit() {
       @openGlobalSearch="showGlobalSearchModal = true"
       @openGitPanel="showGitPanelModal = true"
       @openInspector="showInspectorModal = true"
+      @openLauncher="showLauncherModal = true"
+      @toggleFiles="toggleFileExplorer"
       @toggleBroadcast="gridStore.toggleBroadcastAll()"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
@@ -1228,6 +1258,7 @@ function saveEdit() {
     <GlobalSearchModal v-if="showGlobalSearchModal" @close="showGlobalSearchModal = false" />
     <GitPanelModal v-if="showGitPanelModal" @close="showGitPanelModal = false" />
     <DeskInspectorModal v-if="showInspectorModal" @close="showInspectorModal = false" />
+    <ProjectLauncherModal v-if="showLauncherModal" @close="showLauncherModal = false" />
   </header>
 </template>
 
