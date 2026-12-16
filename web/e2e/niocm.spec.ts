@@ -64,5 +64,16 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByText('Open Project Scripts & Compose Launcher').click()
     await expect(page.getByText('Project Scripts & Compose Launcher')).toBeVisible()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Open Keyboard Shortcuts (Ctrl+/) and Quick-Start Wizard
+    await page.keyboard.press('Control+/')
+    await expect(page.getByText('Keyboard Shortcuts & Keybindings (Ctrl+/)')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Quick-Start')
+    await page.getByText('Open Quick-Start & Desk Readiness Wizard').click()
+    await expect(page.getByText('Quick-Start & Desk Readiness')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
   })
 })

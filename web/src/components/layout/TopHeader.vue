@@ -11,6 +11,7 @@ import { useAlertStore } from '../../stores/alertStore'
 import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppsStore } from '../../stores/appsStore'
 import { usePwa } from '../../composables/usePwa'
+import { useKeybindings } from '../../composables/useKeybindings'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
@@ -37,6 +38,8 @@ const GlobalSearchModal = defineAsyncComponent(() => import('../terminal/GlobalS
 const GitPanelModal = defineAsyncComponent(() => import('../terminal/GitPanelModal.vue'))
 const DeskInspectorModal = defineAsyncComponent(() => import('../terminal/DeskInspectorModal.vue'))
 const ProjectLauncherModal = defineAsyncComponent(() => import('../terminal/ProjectLauncherModal.vue'))
+const ShortcutsModal = defineAsyncComponent(() => import('../terminal/ShortcutsModal.vue'))
+const OnboardingModal = defineAsyncComponent(() => import('../terminal/OnboardingModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -77,6 +80,9 @@ const showGlobalSearchModal = ref(false)
 const showGitPanelModal = ref(false)
 const showInspectorModal = ref(false)
 const showLauncherModal = ref(false)
+const showShortcutsModal = ref(false)
+const showOnboardingModal = ref(false)
+const { matches: matchesKeybinding } = useKeybindings()
 
 function toggleFileExplorer() {
   window.dispatchEvent(new CustomEvent('nio:toggle-files'))
@@ -168,6 +174,31 @@ async function saveGpuConfig() {
 }
 
 function handlePaletteShortcut(ev: KeyboardEvent) {
+  if (matchesKeybinding('shortcuts', ev) || ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key === '/')) {
+    ev.preventDefault()
+    showShortcutsModal.value = !showShortcutsModal.value
+    return
+  }
+  if (matchesKeybinding('global_search', ev)) {
+    ev.preventDefault()
+    showGlobalSearchModal.value = !showGlobalSearchModal.value
+    return
+  }
+  if (matchesKeybinding('cmd_palette', ev)) {
+    ev.preventDefault()
+    showCommandPalette.value = !showCommandPalette.value
+    return
+  }
+  if (matchesKeybinding('quick_files', ev)) {
+    ev.preventDefault()
+    openQuickSearch('files')
+    return
+  }
+  if (matchesKeybinding('quick_history', ev)) {
+    ev.preventDefault()
+    openQuickSearch('history')
+    return
+  }
   if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return
   const key = ev.key.toLowerCase()
   if (ev.shiftKey) {
@@ -620,6 +651,28 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] shrink-0"
       >
         <span class="hidden md:inline">{{ gridStore.broadcastPaneIds.length > 0 ? `BC (${gridStore.broadcastPaneIds.length})` : 'Broadcast' }}</span>
+      </Button>
+
+      <!-- Quick-Start Wizard -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showOnboardingModal = true"
+        title="Quick-Start & Desk Readiness Wizard"
+        class="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden xl:inline">Quick Start</span>
+      </Button>
+
+      <!-- Keyboard Shortcuts -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showShortcutsModal = true"
+        title="Keyboard Shortcuts & Keybindings (Ctrl+/)"
+        class="h-7 px-2 text-[11px] font-mono text-muted-foreground hover:text-foreground shrink-0"
+      >
+        ?
       </Button>
 
       <!-- Push-to-Talk Prompt Bar -->
@@ -1239,6 +1292,8 @@ function saveEdit() {
       @openGitPanel="showGitPanelModal = true"
       @openInspector="showInspectorModal = true"
       @openLauncher="showLauncherModal = true"
+      @openShortcuts="showShortcutsModal = true"
+      @openOnboarding="showOnboardingModal = true"
       @toggleFiles="toggleFileExplorer"
       @toggleBroadcast="gridStore.toggleBroadcastAll()"
       @openTools="openTools"
@@ -1272,6 +1327,8 @@ function saveEdit() {
     <GitPanelModal v-if="showGitPanelModal" @close="showGitPanelModal = false" />
     <DeskInspectorModal v-if="showInspectorModal" @close="showInspectorModal = false" />
     <ProjectLauncherModal v-if="showLauncherModal" @close="showLauncherModal = false" />
+    <ShortcutsModal v-if="showShortcutsModal" @close="showShortcutsModal = false" />
+    <OnboardingModal v-if="showOnboardingModal" @close="showOnboardingModal = false" />
   </header>
 </template>
 

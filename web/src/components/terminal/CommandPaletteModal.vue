@@ -40,6 +40,8 @@ const emit = defineEmits<{
   (e: 'openGitPanel'): void
   (e: 'openInspector'): void
   (e: 'openLauncher'): void
+  (e: 'openShortcuts'): void
+  (e: 'openOnboarding'): void
   (e: 'toggleFiles'): void
   (e: 'toggleBroadcast'): void
   (e: 'openCheckpoints'): void
@@ -292,6 +294,20 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Open Project Scripts & Compose Launcher',
       subtitle: 'Run package.json, Cargo, Makefile scripts, or Docker Compose services',
       run: () => emit('openLauncher'),
+    },
+    {
+      id: 'act-shortcuts',
+      category: 'Action',
+      title: 'Open Keyboard Shortcuts & Keybindings (Ctrl+/)',
+      subtitle: 'Search all shortcuts or remap modal keybindings',
+      run: () => emit('openShortcuts'),
+    },
+    {
+      id: 'act-onboarding',
+      category: 'Action',
+      title: 'Open Quick-Start & Desk Readiness Wizard',
+      subtitle: 'Check environment readiness and launch 1-click starter workspaces',
+      run: () => emit('openOnboarding'),
     },
     {
       id: 'act-broadcast',
