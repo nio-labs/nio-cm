@@ -13,6 +13,12 @@ import AppModal from '../ui/AppModal.vue'
 import Button from '../ui/Button.vue'
 import { useWebSocket } from '../../composables/useWebSocket'
 import { isTerminalThemeDark } from '../../composables/terminalThemes'
+import {
+  detectPreviewKind,
+  formatJsonPreview,
+  parseCsvRows,
+  renderMarkdownHtml,
+} from '../../composables/useFilePreview'
 import { useSettingsStore } from '../../stores/settingsStore'
 
 const props = defineProps<{
@@ -55,6 +61,7 @@ try {
 const showMap = ref(savedPrefs.showMap ?? true)
 const autoSave = ref(savedPrefs.autoSave ?? false)
 const wordWrap = ref(savedPrefs.wordWrap ?? false)
+const showPreview = ref(false)
 const showConfigPopover = ref(false)
 const configMenuRoot = ref<HTMLElement | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -71,6 +78,18 @@ const activeFileName = computed(() => {
   const parts = activeFilePath.value.split(/[\\/]/)
   return parts[parts.length - 1] || activeFilePath.value
 })
+const previewKind = computed(() => detectPreviewKind(activeFilePath.value))
+const markdownHtml = computed(() =>
+  previewKind.value === 'markdown' ? renderMarkdownHtml(currentContent.value) : ''
+)
+const jsonPreview = computed(() =>
+  previewKind.value === 'json' ? formatJsonPreview(currentContent.value) : null
+)
+const csvRows = computed(() =>
+  previewKind.value === 'csv'
+    ? parseCsvRows(currentContent.value, activeFilePath.value.toLowerCase().endsWith('.tsv') ? '\t' : ',')
+    : []
+)
 
 const filteredDirs = computed(() => {
   const q = pickerFilter.value.trim().toLowerCase()
@@ -503,6 +522,16 @@ onUnmounted(() => {
               Files
             </Button>
 
+            <Button
+              v-if="previewKind"
+              :variant="showPreview ? 'secondary' : 'outline'"
+              size="sm"
+              class="h-7 text-[11px]"
+              @click="showPreview = !showPreview"
+            >
+              {{ showPreview ? 'Hide Preview' : 'Preview' }}
+            </Button>
+
             <div ref="configMenuRoot" class="relative">
               <Button
                 :variant="showConfigPopover ? 'secondary' : 'outline'"
@@ -574,7 +603,32 @@ onUnmounted(() => {
           {{ editorError }}
         </div>
 
-        <div ref="editorHost" class="flex-1 min-h-0 w-full overflow-hidden"></div>
+        <div class="flex-1 min-h-0 w-full overflow-hidden flex">
+          <div
+            ref="editorHost"
+            class="h-full min-h-0 overflow-hidden"
+            :class="showPreview && previewKind ? 'w-1/2 border-r border-border' : 'w-full'"
+          ></div>
+          <div
+            v-if="showPreview && previewKind"
+            class="w-1/2 h-full overflow-auto p-4 bg-background text-xs text-foreground"
+          >
+            <div v-if="previewKind === 'markdown'" v-html="markdownHtml"></div>
+            <div v-else-if="previewKind === 'json' && jsonPreview">
+              <div v-if="!jsonPreview.ok" class="mb-2 text-[11px] text-destructive">{{ jsonPreview.error }}</div>
+              <pre class="font-mono text-[11px] whitespace-pre-wrap">{{ jsonPreview.formatted }}</pre>
+            </div>
+            <div v-else-if="previewKind === 'csv'" class="overflow-auto">
+              <table class="w-full border-collapse text-[11px] font-mono">
+                <tr v-for="(row, ri) in csvRows" :key="ri" :class="ri === 0 ? 'bg-muted/60 font-semibold' : 'border-t border-border/60'">
+                  <td v-for="(cell, ci) in row" :key="ci" class="px-2 py-1 border-r border-border/40 whitespace-nowrap">
+                    {{ cell }}
+                  </td>
+                </tr>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </Teleport>

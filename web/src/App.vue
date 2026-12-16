@@ -6,6 +6,7 @@ import TerminalGrid from './components/terminal/TerminalGrid.vue'
 import SharedPaneGuestView from './components/terminal/SharedPaneGuestView.vue'
 import PwaStatus from './components/layout/PwaStatus.vue'
 const FileExplorerSidebar = defineAsyncComponent(() => import('./components/terminal/FileExplorerSidebar.vue'))
+const QuickMacroBar = defineAsyncComponent(() => import('./components/terminal/QuickMacroBar.vue'))
 import { usePwa } from './composables/usePwa'
 import { useSpatialNav } from './composables/useSpatialNav'
 import { useGridStore } from './stores/gridStore'
@@ -25,10 +26,15 @@ interface PendingPair {
 }
 const pendingPairs = ref<PendingPair[]>([])
 const showFileExplorer = ref(false)
+const showMacroBar = ref(false)
 let pairPollTimer: ReturnType<typeof setInterval> | null = null
 
 function handleToggleFilesEvent() {
   showFileExplorer.value = !showFileExplorer.value
+}
+
+function handleToggleMacrosEvent() {
+  showMacroBar.value = !showMacroBar.value
 }
 
 async function pollPendingPairs() {
@@ -60,6 +66,7 @@ const shareToken = computed(() => {
 
 onMounted(() => {
   window.addEventListener('nio:toggle-files', handleToggleFilesEvent)
+  window.addEventListener('nio:toggle-macros', handleToggleMacrosEvent)
   if (shareToken.value) return
   ws.connect()
   pairPollTimer = setInterval(pollPendingPairs, 4000)
@@ -72,6 +79,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('nio:toggle-files', handleToggleFilesEvent)
+  window.removeEventListener('nio:toggle-macros', handleToggleMacrosEvent)
   if (pairPollTimer) clearInterval(pairPollTimer)
 })
 </script>
@@ -88,6 +96,8 @@ onUnmounted(() => {
       <FileExplorerSidebar v-if="showFileExplorer" @close="showFileExplorer = false" />
       <TerminalGrid />
     </div>
+
+    <QuickMacroBar v-if="showMacroBar" @close="showMacroBar = false" />
 
     <!-- Incoming Desk Discovery Pair Requests -->
     <div

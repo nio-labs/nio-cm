@@ -87,6 +87,10 @@ const { matches: matchesKeybinding } = useKeybindings()
 function toggleFileExplorer() {
   window.dispatchEvent(new CustomEvent('nio:toggle-files'))
 }
+
+function toggleMacroBar() {
+  window.dispatchEvent(new CustomEvent('nio:toggle-macros'))
+}
 const appsInitialDeskId = ref('')
 const appsInitialQuery = ref('')
 const appAllowlistInput = ref('')
@@ -651,6 +655,17 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] shrink-0"
       >
         <span class="hidden md:inline">{{ gridStore.broadcastPaneIds.length > 0 ? `BC (${gridStore.broadcastPaneIds.length})` : 'Broadcast' }}</span>
+      </Button>
+
+      <!-- Quick-Macro Bar Toggle -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="toggleMacroBar"
+        title="Toggle Pinned Quick-Macro Bar"
+        class="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden xl:inline">Macros</span>
       </Button>
 
       <!-- Quick-Start Wizard -->
@@ -1295,6 +1310,7 @@ function saveEdit() {
       @openShortcuts="showShortcutsModal = true"
       @openOnboarding="showOnboardingModal = true"
       @toggleFiles="toggleFileExplorer"
+      @toggleMacros="toggleMacroBar"
       @toggleBroadcast="gridStore.toggleBroadcastAll()"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"

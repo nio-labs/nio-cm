@@ -75,5 +75,12 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByText('Open Quick-Start & Desk Readiness Wizard').click()
     await expect(page.getByText('Quick-Start & Desk Readiness')).toBeVisible()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Toggle Pinned Quick-Macro Bar from Command Palette
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Macro')
+    await page.getByText('Toggle Pinned Quick-Macro Bar').click()
+    await expect(page.getByText('Macros', { exact: true }).last()).toBeVisible()
+    await page.getByTitle('Hide Quick-Macro Bar').click()
   })
 })

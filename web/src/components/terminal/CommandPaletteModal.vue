@@ -43,6 +43,7 @@ const emit = defineEmits<{
   (e: 'openShortcuts'): void
   (e: 'openOnboarding'): void
   (e: 'toggleFiles'): void
+  (e: 'toggleMacros'): void
   (e: 'toggleBroadcast'): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
@@ -287,6 +288,13 @@ const allItems = computed<PaletteItem[]>(() => {
       title: 'Toggle Workspace File Explorer',
       subtitle: 'Browse, create, rename, and delete files in the active Desk workspace',
       run: () => emit('toggleFiles'),
+    },
+    {
+      id: 'act-macros',
+      category: 'Action',
+      title: 'Toggle Pinned Quick-Macro Bar',
+      subtitle: 'Run pinned 1-click commands and prompts in the focused pane',
+      run: () => emit('toggleMacros'),
     },
     {
       id: 'act-launcher',
