@@ -238,7 +238,28 @@ pub struct FileSearchRequest {
     pub cwd: Option<String>,
     pub query: String,
     pub case_sensitive: Option<bool>,
+    pub whole_word: Option<bool>,
+    pub include_glob: Option<String>,
+    pub exclude_glob: Option<String>,
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FileReplaceRequest {
+    pub cwd: Option<String>,
+    pub query: String,
+    pub replace_with: String,
+    pub case_sensitive: Option<bool>,
+    pub whole_word: Option<bool>,
+    pub include_glob: Option<String>,
+    pub exclude_glob: Option<String>,
+    pub dry_run: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileReplaceSummary {
+    pub path: String,
+    pub replacements: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -249,28 +270,154 @@ pub struct FileSearchMatch {
     pub text: String,
 }
 
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let p_chars: Vec<char> = pattern.trim().to_lowercase().chars().collect();
+    let t_chars: Vec<char> = text.to_lowercase().chars().collect();
+    let (m, n) = (p_chars.len(), t_chars.len());
+    let mut dp = vec![vec![false; n + 1]; m + 1];
+    dp[0][0] = true;
+    for i in 1..=m {
+        if p_chars[i - 1] == '*' {
+            dp[i][0] = dp[i - 1][0];
+        }
+    }
+    for i in 1..=m {
+        for j in 1..=n {
+            if p_chars[i - 1] == '*' {
+                dp[i][j] = dp[i - 1][j] || dp[i][j - 1];
+            } else if p_chars[i - 1] == '?' || p_chars[i - 1] == t_chars[j - 1] {
+                dp[i][j] = dp[i - 1][j - 1];
+            }
+        }
+    }
+    dp[m][n]
+}
+
+fn passes_globs(rel: &str, include_glob: Option<&str>, exclude_glob: Option<&str>) -> bool {
+    let norm = rel.replace('\\', "/");
+    if let Some(inc) = include_glob {
+        let patterns: Vec<&str> = inc
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !patterns.is_empty()
+            && !patterns.iter().any(|p| {
+                glob_match(p, &norm)
+                    || Path::new(&norm)
+                        .file_name()
+                        .and_then(|f| f.to_str())
+                        .map(|f| glob_match(p, f))
+                        .unwrap_or(false)
+            })
+        {
+            return false;
+        }
+    }
+    if let Some(exc) = exclude_glob {
+        let patterns: Vec<&str> = exc
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if patterns.iter().any(|p| {
+            glob_match(p, &norm)
+                || Path::new(&norm)
+                    .file_name()
+                    .and_then(|f| f.to_str())
+                    .map(|f| glob_match(p, f))
+                    .unwrap_or(false)
+        }) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_word_boundary_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn find_match_positions(
+    line: &str,
+    query: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+) -> Vec<(usize, usize)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let hay = if case_sensitive {
+        line.to_string()
+    } else {
+        line.to_lowercase()
+    };
+    let needle = if case_sensitive {
+        query.to_string()
+    } else {
+        query.to_lowercase()
+    };
+    if hay.len() != line.len() {
+        // Fallback when Unicode lowercasing shifts byte offsets
+        return line
+            .to_lowercase()
+            .match_indices(&needle)
+            .map(|(i, m)| (i, i + m.len()))
+            .collect();
+    }
+    let mut out = Vec::new();
+    let bytes = hay.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = hay[start..].find(&needle) {
+        let abs = start + pos;
+        let end = abs + needle.len();
+        let word_ok = if whole_word {
+            let left_ok = abs == 0 || !is_word_boundary_char(bytes[abs - 1]);
+            let right_ok = end >= bytes.len() || !is_word_boundary_char(bytes[end]);
+            left_ok && right_ok
+        } else {
+            true
+        };
+        if word_ok {
+            out.push((abs, end));
+        }
+        start = abs + needle.len().max(1);
+    }
+    out
+}
+
 pub fn search_files_sync(
     root: &Path,
     query: &str,
     case_sensitive: bool,
     limit: usize,
 ) -> Vec<FileSearchMatch> {
+    search_files_filtered_sync(root, query, case_sensitive, false, None, None, limit)
+}
+
+pub fn search_files_filtered_sync(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+    include_glob: Option<&str>,
+    exclude_glob: Option<&str>,
+    limit: usize,
+) -> Vec<FileSearchMatch> {
     let q = query.trim();
     if q.is_empty() || !root.is_dir() {
         return Vec::new();
     }
-    let needle = if case_sensitive {
-        q.to_string()
-    } else {
-        q.to_lowercase()
-    };
     let mut candidates = Vec::new();
-    walk_tree(root, root, 0, "", 2000, &mut candidates);
+    walk_tree(root, root, 0, "", 2500, &mut candidates);
 
     let mut matches = Vec::new();
     for rel in candidates {
         if matches.len() >= limit {
             break;
+        }
+        if !passes_globs(&rel, include_glob, exclude_glob) {
+            continue;
         }
         let full = root.join(&rel);
         let Ok(meta) = fs::metadata(&full) else {
@@ -287,12 +434,8 @@ pub fn search_files_sync(
         }
         let content = String::from_utf8_lossy(&bytes);
         for (idx, line_str) in content.lines().enumerate() {
-            let col_opt = if case_sensitive {
-                line_str.find(&needle)
-            } else {
-                line_str.to_lowercase().find(&needle)
-            };
-            if let Some(col) = col_opt {
+            let hits = find_match_positions(line_str, q, case_sensitive, whole_word);
+            if let Some((col, _)) = hits.first() {
                 matches.push(FileSearchMatch {
                     path: rel.clone(),
                     line: idx + 1,
@@ -306,6 +449,93 @@ pub fn search_files_sync(
         }
     }
     matches
+}
+
+pub fn replace_files_sync(
+    root: &Path,
+    query: &str,
+    replace_with: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+    include_glob: Option<&str>,
+    exclude_glob: Option<&str>,
+    dry_run: bool,
+) -> Vec<FileReplaceSummary> {
+    let q = query.trim();
+    if q.is_empty() || !root.is_dir() {
+        return Vec::new();
+    }
+    let mut candidates = Vec::new();
+    walk_tree(root, root, 0, "", 2500, &mut candidates);
+    let mut summaries = Vec::new();
+    for rel in candidates {
+        if !passes_globs(&rel, include_glob, exclude_glob) {
+            continue;
+        }
+        let full = root.join(&rel);
+        let Ok(meta) = fs::metadata(&full) else {
+            continue;
+        };
+        if meta.len() > 512 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&full) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let Ok(content) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let mut count = 0usize;
+        let mut out = String::with_capacity(content.len());
+        let mut cursor = 0usize;
+        let hay = if case_sensitive {
+            content.clone()
+        } else {
+            content.to_lowercase()
+        };
+        let needle = if case_sensitive {
+            q.to_string()
+        } else {
+            q.to_lowercase()
+        };
+        if hay.len() != content.len() {
+            continue;
+        }
+        let bytes_ref = hay.as_bytes();
+        while let Some(pos) = hay[cursor..].find(&needle) {
+            let abs = cursor + pos;
+            let end = abs + needle.len();
+            let word_ok = if whole_word {
+                let left_ok = abs == 0 || !is_word_boundary_char(bytes_ref[abs - 1]);
+                let right_ok = end >= bytes_ref.len() || !is_word_boundary_char(bytes_ref[end]);
+                left_ok && right_ok
+            } else {
+                true
+            };
+            if word_ok {
+                out.push_str(&content[cursor..abs]);
+                out.push_str(replace_with);
+                count += 1;
+            } else {
+                out.push_str(&content[cursor..end]);
+            }
+            cursor = end;
+        }
+        if count > 0 {
+            out.push_str(&content[cursor..]);
+            if !dry_run {
+                let _ = fs::write(&full, out);
+            }
+            summaries.push(FileReplaceSummary {
+                path: rel,
+                replacements: count,
+            });
+        }
+    }
+    summaries
 }
 
 pub async fn search_files_handler(
@@ -327,11 +557,56 @@ pub async fn search_files_handler(
     }
     let q = req.query;
     let cs = req.case_sensitive.unwrap_or(false);
+    let ww = req.whole_word.unwrap_or(false);
+    let inc = req.include_glob;
+    let exc = req.exclude_glob;
     let limit = req.limit.unwrap_or(150).clamp(1, 500);
-    let matches = tokio::task::spawn_blocking(move || search_files_sync(&root, &q, cs, limit))
-        .await
-        .unwrap_or_default();
+    let matches = tokio::task::spawn_blocking(move || {
+        search_files_filtered_sync(&root, &q, cs, ww, inc.as_deref(), exc.as_deref(), limit)
+    })
+    .await
+    .unwrap_or_default();
     Json(json!({ "ok": true, "matches": matches })).into_response()
+}
+
+pub async fn replace_files_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<FileReplaceRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let cwd_raw = req.cwd.as_deref().unwrap_or(".").trim();
+    let root = PathBuf::from(if cwd_raw.is_empty() { "." } else { cwd_raw });
+    if !root.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Working directory does not exist" })),
+        )
+            .into_response();
+    }
+    let q = req.query;
+    let rw = req.replace_with;
+    let cs = req.case_sensitive.unwrap_or(false);
+    let ww = req.whole_word.unwrap_or(false);
+    let inc = req.include_glob;
+    let exc = req.exclude_glob;
+    let dry = req.dry_run.unwrap_or(false);
+    let files = tokio::task::spawn_blocking(move || {
+        replace_files_sync(&root, &q, &rw, cs, ww, inc.as_deref(), exc.as_deref(), dry)
+    })
+    .await
+    .unwrap_or_default();
+    let total_replacements: usize = files.iter().map(|f| f.replacements).sum();
+    Json(json!({
+        "ok": true,
+        "dry_run": dry,
+        "files_changed": files.len(),
+        "total_replacements": total_replacements,
+        "files": files
+    }))
+    .into_response()
 }
 
 #[cfg(test)]
@@ -358,6 +633,21 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, "src/app.ts");
         assert_eq!(hits[0].line, 1);
+
+        let replaced = replace_files_sync(
+            &tmp,
+            "Hello NioCM",
+            "Hi NioCM",
+            true,
+            true,
+            Some("*.ts"),
+            None,
+            false,
+        );
+        assert_eq!(replaced.len(), 1);
+        assert_eq!(replaced[0].replacements, 1);
+        let updated = fs::read_to_string(tmp.join("src/app.ts")).unwrap();
+        assert!(updated.contains("Hi NioCM"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

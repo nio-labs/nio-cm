@@ -27,8 +27,15 @@ const activeDeskId = computed(() => focusedPane.value?.deskId || 'local')
 const activeCwd = computed(() => focusedPane.value?.cwd || '.')
 
 const query = ref('')
+const replaceWith = ref('')
+const showReplace = ref(false)
 const caseSensitive = ref(false)
+const wholeWord = ref(false)
+const includeGlob = ref('')
+const excludeGlob = ref('')
 const loading = ref(false)
+const replacing = ref(false)
+const replaceMsg = ref('')
 const matches = ref<SearchMatch[]>([])
 const error = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
@@ -41,6 +48,7 @@ async function runSearch() {
   }
   loading.value = true
   error.value = ''
+  replaceMsg.value = ''
   try {
     const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/files/search'), {
       method: 'POST',
@@ -49,6 +57,9 @@ async function runSearch() {
         cwd: activeCwd.value,
         query: q,
         case_sensitive: caseSensitive.value,
+        whole_word: wholeWord.value,
+        include_glob: includeGlob.value.trim() || undefined,
+        exclude_glob: excludeGlob.value.trim() || undefined,
         limit: 150,
       }),
     })
@@ -63,6 +74,45 @@ async function runSearch() {
     error.value = e?.message || 'Search failed'
   } finally {
     loading.value = false
+  }
+}
+
+async function runReplace(dryRun: boolean) {
+  const q = query.value.trim()
+  if (!q) return
+  replacing.value = true
+  error.value = ''
+  replaceMsg.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/files/replace'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cwd: activeCwd.value,
+        query: q,
+        replace_with: replaceWith.value,
+        case_sensitive: caseSensitive.value,
+        whole_word: wholeWord.value,
+        include_glob: includeGlob.value.trim() || undefined,
+        exclude_glob: excludeGlob.value.trim() || undefined,
+        dry_run: dryRun,
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      error.value = data?.error || `Replace failed (HTTP ${res.status})`
+      return
+    }
+    replaceMsg.value = dryRun
+      ? `Preview: ${data.total_replacements} occurrence(s) in ${data.files_changed} file(s)`
+      : `Replaced ${data.total_replacements} occurrence(s) in ${data.files_changed} file(s)`
+    if (!dryRun) {
+      await runSearch()
+    }
+  } catch (e: any) {
+    error.value = e?.message || 'Replace failed'
+  } finally {
+    replacing.value = false
   }
 }
 
@@ -90,7 +140,7 @@ onMounted(async () => {
     maxWidthClass="max-w-2xl"
     @close="emit('close')"
   >
-    <div class="space-y-3 text-xs">
+    <div class="space-y-2.5 text-xs">
       <div class="flex items-center gap-2">
         <input
           ref="inputEl"
@@ -100,15 +150,51 @@ onMounted(async () => {
           @keydown.enter="runSearch"
           class="flex-1 h-8 px-2.5 rounded-md border border-border bg-background font-mono text-xs outline-none focus:border-primary"
         />
-        <label class="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer shrink-0">
+        <label class="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer shrink-0" title="Case sensitive">
           <input v-model="caseSensitive" type="checkbox" class="accent-primary" />
           <span>Aa</span>
         </label>
+        <label class="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer shrink-0" title="Whole word">
+          <input v-model="wholeWord" type="checkbox" class="accent-primary" />
+          <span>\b</span>
+        </label>
+        <Button variant="ghost" size="sm" @click="showReplace = !showReplace">Replace</Button>
         <Button variant="default" size="sm" :disabled="loading || !query.trim()" @click="runSearch">
           {{ loading ? 'Searching…' : 'Search' }}
         </Button>
       </div>
 
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input
+          v-model="includeGlob"
+          type="text"
+          placeholder="Include glob (e.g. *.ts, *.rs)"
+          class="h-7 px-2 rounded border border-border bg-background font-mono text-[11px] outline-none focus:border-primary"
+        />
+        <input
+          v-model="excludeGlob"
+          type="text"
+          placeholder="Exclude glob (e.g. *.lock, dist/*)"
+          class="h-7 px-2 rounded border border-border bg-background font-mono text-[11px] outline-none focus:border-primary"
+        />
+      </div>
+
+      <div v-if="showReplace" class="flex items-center gap-2">
+        <input
+          v-model="replaceWith"
+          type="text"
+          placeholder="Replace with…"
+          class="flex-1 h-8 px-2.5 rounded-md border border-border bg-background font-mono text-xs outline-none focus:border-primary"
+        />
+        <Button variant="outline" size="sm" :disabled="replacing || !query.trim()" @click="runReplace(true)">
+          Preview
+        </Button>
+        <Button variant="destructive" size="sm" :disabled="replacing || !query.trim()" @click="runReplace(false)">
+          Replace All
+        </Button>
+      </div>
+
+      <div v-if="replaceMsg" class="text-[11px] text-emerald-500">{{ replaceMsg }}</div>
       <div v-if="error" class="text-[11px] text-destructive">{{ error }}</div>
 
       <div class="max-h-80 overflow-y-auto space-y-1">

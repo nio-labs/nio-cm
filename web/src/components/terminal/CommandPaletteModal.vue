@@ -38,6 +38,8 @@ const emit = defineEmits<{
   (e: 'openApps', payload?: { deskId?: string; query?: string }): void
   (e: 'openGlobalSearch'): void
   (e: 'openGitPanel'): void
+  (e: 'openInspector'): void
+  (e: 'toggleBroadcast'): void
   (e: 'openCheckpoints'): void
   (e: 'openVoice'): void
   (e: 'openSettings'): void
@@ -265,8 +267,22 @@ const allItems = computed<PaletteItem[]>(() => {
       id: 'act-git-panel',
       category: 'Action',
       title: 'Open Git Stage & Diff Panel',
-      subtitle: 'Inspect diffs, stage/unstage files, commit, and push',
+      subtitle: 'Inspect diffs, stage/unstage files & hunks, switch branches, commit & push',
       run: () => emit('openGitPanel'),
+    },
+    {
+      id: 'act-inspector',
+      category: 'Action',
+      title: 'Open Desk Process, Port & Log Inspector',
+      subtitle: 'Inspect listening ports, top CPU/RAM processes, and live log tails',
+      run: () => emit('openInspector'),
+    },
+    {
+      id: 'act-broadcast',
+      category: 'Action',
+      title: 'Toggle Broadcast Input Across All Panes',
+      subtitle: 'Mirror typed keystrokes to all open terminal panes simultaneously',
+      run: () => emit('toggleBroadcast'),
     },
     {
       id: 'act-checkpoints',

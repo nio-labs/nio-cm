@@ -35,6 +35,7 @@ const FleetRunnerModal = defineAsyncComponent(() => import('../terminal/FleetRun
 const AppsPickerModal = defineAsyncComponent(() => import('../terminal/AppsPickerModal.vue'))
 const GlobalSearchModal = defineAsyncComponent(() => import('../terminal/GlobalSearchModal.vue'))
 const GitPanelModal = defineAsyncComponent(() => import('../terminal/GitPanelModal.vue'))
+const DeskInspectorModal = defineAsyncComponent(() => import('../terminal/DeskInspectorModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Robot01Icon, Add01Icon, KeyboardIcon, Settings01Icon, FolderOpenIcon, ClipboardListIcon, LinkSquare01Icon } from '@hugeicons/core-free-icons'
@@ -73,6 +74,7 @@ const showFleetModal = ref(false)
 const showAppsModal = ref(false)
 const showGlobalSearchModal = ref(false)
 const showGitPanelModal = ref(false)
+const showInspectorModal = ref(false)
 const appsInitialDeskId = ref('')
 const appsInitialQuery = ref('')
 const appAllowlistInput = ref('')
@@ -555,6 +557,28 @@ function saveEdit() {
         class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
       >
         <span class="hidden sm:inline">Git</span>
+      </Button>
+
+      <!-- Desk Inspector -->
+      <Button
+        variant="ghost"
+        size="sm"
+        @click="showInspectorModal = !showInspectorModal"
+        title="Desk Process, Port & Live Log Inspector"
+        class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground shrink-0"
+      >
+        <span class="hidden sm:inline">Inspect</span>
+      </Button>
+
+      <!-- Broadcast Input Toggle -->
+      <Button
+        :variant="gridStore.broadcastPaneIds.length > 0 ? 'default' : 'ghost'"
+        size="sm"
+        @click="gridStore.toggleBroadcastAll()"
+        title="Broadcast keystrokes across all active panes"
+        class="h-7 px-2 gap-1 text-[11px] shrink-0"
+      >
+        <span class="hidden md:inline">{{ gridStore.broadcastPaneIds.length > 0 ? `BC (${gridStore.broadcastPaneIds.length})` : 'Broadcast' }}</span>
       </Button>
 
       <!-- Push-to-Talk Prompt Bar -->
@@ -1172,6 +1196,8 @@ function saveEdit() {
       @openApps="handleOpenApps"
       @openGlobalSearch="showGlobalSearchModal = true"
       @openGitPanel="showGitPanelModal = true"
+      @openInspector="showInspectorModal = true"
+      @toggleBroadcast="gridStore.toggleBroadcastAll()"
       @openTools="openTools"
       @openQuickSearch="openQuickSearch"
       @openSettings="showSettingsModal = true"
@@ -1201,6 +1227,7 @@ function saveEdit() {
     />
     <GlobalSearchModal v-if="showGlobalSearchModal" @close="showGlobalSearchModal = false" />
     <GitPanelModal v-if="showGitPanelModal" @close="showGitPanelModal = false" />
+    <DeskInspectorModal v-if="showInspectorModal" @close="showInspectorModal = false" />
   </header>
 </template>
 

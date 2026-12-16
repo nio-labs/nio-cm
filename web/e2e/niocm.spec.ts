@@ -44,5 +44,12 @@ test.describe('NioCM E2E Smoke', () => {
     await page.getByText('Open Git Stage & Diff Panel').click()
     await expect(page.getByText('Git Stage & Diff Panel')).toBeVisible()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Open Desk Process, Port & Log Inspector from Command Palette
+    await page.keyboard.press('Control+k')
+    await page.getByPlaceholder(/Type @desk/i).fill('Inspector')
+    await page.getByText('Open Desk Process, Port & Log Inspector').click()
+    await expect(page.getByText('Desk Process, Port & Log Inspector')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
   })
 })

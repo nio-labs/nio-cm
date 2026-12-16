@@ -1045,6 +1045,26 @@ pub struct GitCommitRequest {
     pub push: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct GitCheckoutRequest {
+    pub cwd: Option<String>,
+    pub branch: String,
+    pub create: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitSyncRequest {
+    pub cwd: Option<String>,
+    pub mode: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GitDiscardRequest {
+    pub cwd: Option<String>,
+    pub path: String,
+    pub untracked: Option<bool>,
+}
+
 pub fn parse_git_status_porcelain(raw: &str) -> Vec<GitStatusFile> {
     raw.lines()
         .filter_map(|line| {
@@ -1230,6 +1250,174 @@ pub async fn git_commit_handler(
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "ok": false, "error": format!("git commit failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+fn resolve_git_dir(cwd: Option<&str>) -> PathBuf {
+    let raw = cwd.unwrap_or(".").trim();
+    PathBuf::from(if raw.is_empty() { "." } else { raw })
+}
+
+pub async fn git_branches_handler(
+    headers: HeaderMap,
+    Query(query): Query<GitCwdQuery>,
+) -> Response {
+    if !desk::is_authorized(
+        &headers,
+        Some(&desk::TokenQuery {
+            token: query.token.clone(),
+        }),
+    ) {
+        return desk::unauthorized_response();
+    }
+    let dir = resolve_git_dir(query.cwd.as_deref());
+    let current = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+
+    let out = Command::new("git")
+        .args(["branch", "--format=%(refname:short)"])
+        .current_dir(&dir)
+        .output();
+
+    match out {
+        Ok(o) if o.status.success() => {
+            let branches: Vec<String> = String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
+            Json(json!({ "ok": true, "current": current, "branches": branches })).into_response()
+        }
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git branch failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_checkout_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitCheckoutRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let branch = req.branch.trim();
+    if branch.is_empty() || branch.starts_with('-') || branch.contains("..") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Invalid branch name" })),
+        )
+            .into_response();
+    }
+    let dir = resolve_git_dir(req.cwd.as_deref());
+    let args: Vec<&str> = if req.create.unwrap_or(false) {
+        vec!["checkout", "-b", branch]
+    } else {
+        vec!["checkout", branch]
+    };
+    match Command::new("git").args(args).current_dir(&dir).output() {
+        Ok(o) if o.status.success() => {
+            Json(json!({ "ok": true, "branch": branch })).into_response()
+        }
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git checkout failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_sync_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitSyncRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let dir = resolve_git_dir(req.cwd.as_deref());
+    let args: Vec<&str> = match req.mode.trim() {
+        "fetch" => vec!["fetch", "--prune"],
+        "pull" => vec!["pull", "--ff-only"],
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "Unsupported sync mode (use fetch or pull)" })),
+            )
+                .into_response();
+        }
+    };
+    match Command::new("git").args(args).current_dir(&dir).output() {
+        Ok(o) if o.status.success() => {
+            let msg = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            Json(json!({ "ok": true, "output": if msg.is_empty() { "Up to date.".to_string() } else { msg } })).into_response()
+        }
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git sync failed: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_discard_handler(
+    headers: HeaderMap,
+    Query(query): Query<desk::TokenQuery>,
+    Json(req): Json<GitDiscardRequest>,
+) -> Response {
+    if !desk::is_authorized(&headers, Some(&query)) {
+        return desk::unauthorized_response();
+    }
+    let path = req.path.trim();
+    if path.is_empty() || path == "*" || path.contains("..") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "Invalid file path to discard" })),
+        )
+            .into_response();
+    }
+    let dir = resolve_git_dir(req.cwd.as_deref());
+    let args: Vec<&str> = if req.untracked.unwrap_or(false) {
+        vec!["clean", "-f", "--", path]
+    } else {
+        vec!["checkout", "--", path]
+    };
+    match Command::new("git").args(args).current_dir(&dir).output() {
+        Ok(o) if o.status.success() => Json(json!({ "ok": true })).into_response(),
+        Ok(o) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": String::from_utf8_lossy(&o.stderr).trim() })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "ok": false, "error": format!("git discard failed: {e}") })),
         )
             .into_response(),
     }

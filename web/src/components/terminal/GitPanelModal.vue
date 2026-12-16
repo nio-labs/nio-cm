@@ -14,6 +14,13 @@ interface GitFileEntry {
   unstaged: boolean
 }
 
+interface DiffHunk {
+  header: string
+  patch: string
+  lines: string[]
+  staged: boolean
+}
+
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
@@ -28,14 +35,34 @@ const activeDeskId = computed(() => focusedPane.value?.deskId || 'local')
 const activeCwd = ref(focusedPane.value?.cwd || '.')
 
 const branch = ref('')
+const branches = ref<string[]>([])
+const newBranchName = ref('')
+const showNewBranch = ref(false)
+const confirmDiscardPath = ref<string | null>(null)
 const files = ref<GitFileEntry[]>([])
 const selectedFile = ref<GitFileEntry | null>(null)
 const diffText = ref('')
+const fileHunks = ref<DiffHunk[]>([])
 const commitMessage = ref('')
 const loading = ref(false)
 const busyAction = ref(false)
 const statusMsg = ref('')
 const error = ref('')
+
+async function loadBranches() {
+  try {
+    const res = await fetch(
+      deskStore.deskHttpUrl(activeDeskId.value, `/api/git/branches?cwd=${encodeURIComponent(activeCwd.value)}`)
+    )
+    const data = await res.json()
+    if (res.ok && data?.ok) {
+      if (data.current) branch.value = data.current
+      branches.value = Array.isArray(data.branches) ? data.branches : []
+    }
+  } catch {
+    // ignore branch list failures in offline mode
+  }
+}
 
 async function loadStatus() {
   loading.value = true
@@ -52,8 +79,14 @@ async function loadStatus() {
     }
     branch.value = data.branch || ''
     files.value = Array.isArray(data.files) ? data.files : []
-    if (files.value.length && !selectedFile.value) {
-      await selectFile(files.value[0])
+    await loadBranches()
+    if (files.value.length) {
+      const stillExists = files.value.find((f) => f.path === selectedFile.value?.path)
+      await selectFile(stillExists || files.value[0])
+    } else {
+      selectedFile.value = null
+      diffText.value = ''
+      fileHunks.value = []
     }
   } catch (e: any) {
     error.value = e?.message || 'Failed to read git status'
@@ -62,19 +95,139 @@ async function loadStatus() {
   }
 }
 
+async function checkoutBranch(target: string, create = false) {
+  const b = target.trim()
+  if (!b) return
+  busyAction.value = true
+  error.value = ''
+  statusMsg.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/git/checkout'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: activeCwd.value, branch: b, create }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      error.value = data?.error || 'Branch switch failed'
+      return
+    }
+    showNewBranch.value = false
+    newBranchName.value = ''
+    statusMsg.value = `Switched to ${b}`
+    await loadStatus()
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function syncRepo(mode: 'fetch' | 'pull') {
+  busyAction.value = true
+  error.value = ''
+  statusMsg.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/git/sync'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: activeCwd.value, mode }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      error.value = data?.error || `Git ${mode} failed`
+      return
+    }
+    statusMsg.value = data.output || `Git ${mode} complete`
+    await loadStatus()
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function discardFile(f: GitFileEntry) {
+  busyAction.value = true
+  error.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/git/discard'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cwd: activeCwd.value,
+        path: f.path,
+        untracked: f.index_status === '?',
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      error.value = data?.error || 'Discard failed'
+      return
+    }
+    confirmDiscardPath.value = null
+    statusMsg.value = `Discarded ${f.path}`
+    await loadStatus()
+  } finally {
+    busyAction.value = false
+  }
+}
+
+async function applyHunk(hunk: DiffHunk, mode: 'stage' | 'unstage' | 'revert') {
+  busyAction.value = true
+  error.value = ''
+  try {
+    const res = await fetch(deskStore.deskHttpUrl(activeDeskId.value, '/api/git/apply-hunk'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: activeCwd.value, patch: hunk.patch, mode }),
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      error.value = data?.error || `Hunk ${mode} failed`
+      return
+    }
+    await loadStatus()
+  } finally {
+    busyAction.value = false
+  }
+}
+
 async function selectFile(f: GitFileEntry) {
   selectedFile.value = f
+  fileHunks.value = []
   try {
-    const res = await fetch(
-      deskStore.deskHttpUrl(
-        activeDeskId.value,
-        `/api/git/file-diff?cwd=${encodeURIComponent(activeCwd.value)}&path=${encodeURIComponent(f.path)}&staged=${f.staged && !f.unstaged ? 'true' : 'false'}`
-      )
-    )
-    const data = await res.json()
+    const [rawRes, structuredRes] = await Promise.all([
+      fetch(
+        deskStore.deskHttpUrl(
+          activeDeskId.value,
+          `/api/git/file-diff?cwd=${encodeURIComponent(activeCwd.value)}&path=${encodeURIComponent(f.path)}&staged=${f.staged && !f.unstaged ? 'true' : 'false'}`
+        )
+      ),
+      fetch(
+        deskStore.deskHttpUrl(activeDeskId.value, `/api/git/diff?cwd=${encodeURIComponent(activeCwd.value)}`)
+      ),
+    ])
+    const data = await rawRes.json()
     diffText.value = data?.diff || '(no diff)'
+    const structured = await structuredRes.json().catch(() => null)
+    if (structured?.ok && Array.isArray(structured.files)) {
+      const hunks: DiffHunk[] = []
+      for (const df of structured.files) {
+        if (df.path === f.path && Array.isArray(df.hunks)) {
+          for (const h of df.hunks) {
+            if (h.patch) {
+              hunks.push({
+                header: h.header || '@@',
+                patch: h.patch,
+                lines: typeof h.content === 'string' ? h.content.split('\n') : String(h.patch).split('\n'),
+                staged: Boolean(df.staged),
+              })
+            }
+          }
+        }
+      }
+      fileHunks.value = hunks
+    }
   } catch {
     diffText.value = ''
+    fileHunks.value = []
   }
 }
 
@@ -141,8 +294,21 @@ onMounted(() => {
     @close="emit('close')"
   >
     <div class="space-y-3 text-xs">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <select
+            v-if="branches.length"
+            :value="branch"
+            :disabled="busyAction"
+            @change="checkoutBranch(($event.target as HTMLSelectElement).value)"
+            class="h-7 px-2 rounded border border-border bg-background text-[11px] font-mono outline-none focus:border-primary"
+            title="Switch branch"
+          >
+            <option v-for="b in branches" :key="b" :value="b">{{ b }}</option>
+          </select>
+          <Button variant="ghost" size="sm" @click="showNewBranch = !showNewBranch">+ Branch</Button>
+          <Button variant="outline" size="sm" :disabled="busyAction" @click="syncRepo('fetch')">Fetch</Button>
+          <Button variant="outline" size="sm" :disabled="busyAction" @click="syncRepo('pull')">Pull</Button>
           <Button variant="outline" size="sm" :disabled="busyAction" @click="toggleStage('*', true)">
             Stage All
           </Button>
@@ -152,6 +318,19 @@ onMounted(() => {
         </div>
         <Button variant="ghost" size="sm" :disabled="loading" @click="loadStatus">
           {{ loading ? 'Refreshing…' : 'Refresh' }}
+        </Button>
+      </div>
+
+      <div v-if="showNewBranch" class="flex items-center gap-2">
+        <input
+          v-model="newBranchName"
+          type="text"
+          placeholder="New branch name (e.g. feat/my-fix)…"
+          @keydown.enter="checkoutBranch(newBranchName, true)"
+          class="flex-1 h-7 px-2 rounded border border-border bg-background text-xs font-mono outline-none focus:border-primary"
+        />
+        <Button variant="default" size="sm" :disabled="busyAction || !newBranchName.trim()" @click="checkoutBranch(newBranchName, true)">
+          Create & Checkout
         </Button>
       </div>
 
@@ -188,6 +367,7 @@ onMounted(() => {
                 variant="outline"
                 size="sm"
                 :disabled="busyAction"
+                title="Stage file"
                 @click="toggleStage(f.path, true)"
               >
                 +
@@ -197,31 +377,86 @@ onMounted(() => {
                 variant="ghost"
                 size="sm"
                 :disabled="busyAction"
+                title="Unstage file"
                 @click="toggleStage(f.path, false)"
               >
                 −
+              </Button>
+              <Button
+                v-if="f.unstaged && confirmDiscardPath !== f.path"
+                variant="ghost"
+                size="sm"
+                :disabled="busyAction"
+                title="Discard unstaged changes"
+                @click="confirmDiscardPath = f.path"
+              >
+                ↺
+              </Button>
+              <Button
+                v-if="confirmDiscardPath === f.path"
+                variant="destructive"
+                size="sm"
+                :disabled="busyAction"
+                @click="discardFile(f)"
+              >
+                Discard?
               </Button>
             </div>
           </div>
         </div>
 
-        <!-- Unified Diff Preview -->
-        <div class="md:col-span-3 max-h-72 overflow-auto rounded border border-border bg-background p-2.5 font-mono text-[11px] whitespace-pre-wrap">
-          <template v-if="diffText">
-            <div
-              v-for="(line, i) in diffText.split('\n')"
-              :key="i"
-              :class="
-                line.startsWith('+') && !line.startsWith('+++')
-                  ? 'text-emerald-500'
-                  : line.startsWith('-') && !line.startsWith('---')
-                    ? 'text-red-400'
-                    : line.startsWith('@@')
-                      ? 'text-primary'
-                      : 'text-muted-foreground'
-              "
-            >
-              {{ line }}
+        <!-- Hunk & Unified Diff Preview -->
+        <div class="md:col-span-3 max-h-72 overflow-auto rounded border border-border bg-background p-2.5 font-mono text-[11px] space-y-2">
+          <template v-if="fileHunks.length">
+            <div v-for="(hunk, hi) in fileHunks" :key="hi" class="rounded border border-border/70 bg-muted/10 overflow-hidden">
+              <div class="flex items-center justify-between gap-2 px-2 py-1 bg-muted/40 border-b border-border/60">
+                <span class="text-primary truncate">{{ hunk.header }}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <Button v-if="!hunk.staged" variant="outline" size="sm" :disabled="busyAction" @click="applyHunk(hunk, 'stage')">
+                    Stage Hunk
+                  </Button>
+                  <Button v-if="hunk.staged" variant="ghost" size="sm" :disabled="busyAction" @click="applyHunk(hunk, 'unstage')">
+                    Unstage Hunk
+                  </Button>
+                  <Button v-if="!hunk.staged" variant="ghost" size="sm" :disabled="busyAction" @click="applyHunk(hunk, 'revert')">
+                    Discard Hunk
+                  </Button>
+                </div>
+              </div>
+              <div class="p-2 whitespace-pre-wrap">
+                <div
+                  v-for="(line, li) in hunk.lines"
+                  :key="li"
+                  :class="
+                    line.startsWith('+') && !line.startsWith('+++')
+                      ? 'text-emerald-500'
+                      : line.startsWith('-') && !line.startsWith('---')
+                        ? 'text-red-400'
+                        : 'text-muted-foreground'
+                  "
+                >
+                  {{ line }}
+                </div>
+              </div>
+            </div>
+          </template>
+          <template v-else-if="diffText">
+            <div class="whitespace-pre-wrap">
+              <div
+                v-for="(line, i) in diffText.split('\n')"
+                :key="i"
+                :class="
+                  line.startsWith('+') && !line.startsWith('+++')
+                    ? 'text-emerald-500'
+                    : line.startsWith('-') && !line.startsWith('---')
+                      ? 'text-red-400'
+                      : line.startsWith('@@')
+                        ? 'text-primary'
+                        : 'text-muted-foreground'
+                "
+              >
+                {{ line }}
+              </div>
             </div>
           </template>
           <span v-else class="text-muted-foreground">Select a file to inspect its diff.</span>

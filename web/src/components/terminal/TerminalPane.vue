@@ -875,6 +875,21 @@ onMounted(async () => {
       },
       activeDeskId.value
     ).catch((err) => console.error('pty_write error:', err))
+    if (gridStore.broadcastPaneIds.includes(props.pane.id)) {
+      for (const peer of gridStore.activePanes) {
+        if (
+          peer.id !== props.pane.id &&
+          peer.kind !== 'app-stream' &&
+          gridStore.broadcastPaneIds.includes(peer.id)
+        ) {
+          ws.sendCommand(
+            'pty_write',
+            { sessionId: peer.sessionId, data },
+            peer.deskId || 'local'
+          ).catch(() => {})
+        }
+      }
+    }
     if (data === '\x7f' || data === '\b') {
       typedLineBuffer = typedLineBuffer.slice(0, -1)
     } else if (data === '\x03' || data === '\x15') {
@@ -1434,6 +1449,22 @@ async function pasteLatestFromDeskClipboard() {
             >
               <HugeiconsIcon :icon="ClipboardPasteIcon" class="h-3.5 w-3.5 text-muted-foreground" />
               Paste Desk Clipboard
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showPaneMenu = false; gridStore.toggleBroadcastPane(pane.id)"
+            >
+              <HugeiconsIcon :icon="CommandLineIcon" class="h-3.5 w-3.5" :class="gridStore.broadcastPaneIds.includes(pane.id) ? 'text-amber-500' : 'text-muted-foreground'" />
+              {{ gridStore.broadcastPaneIds.includes(pane.id) ? 'Leave Broadcast Input' : 'Join Broadcast Input' }}
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
+              @click="showPaneMenu = false; gridStore.duplicatePane(pane.id)"
+            >
+              <HugeiconsIcon :icon="CodeIcon" class="h-3.5 w-3.5 text-muted-foreground" />
+              Duplicate Pane
             </button>
             <button
               type="button"

@@ -17,6 +17,7 @@ export const useGridStore = defineStore('grid', () => {
   const sessionPanes = ref<Record<string, TerminalPane[]>>({})
   const focusedPaneId = ref<string | null>(null)
   const zoomedPaneId = ref<string | null>(null)
+  const broadcastPaneIds = ref<string[]>([])
   const splitRatios = ref<Record<string, { columns: number[]; rows: number[] }>>({})
 
   // Restore pane layouts so each terminal is recreated when its workspace opens.
@@ -385,6 +386,26 @@ export const useGridStore = defineStore('grid', () => {
     return created
   }
 
+  function toggleBroadcastPane(paneId: string) {
+    if (broadcastPaneIds.value.includes(paneId)) {
+      broadcastPaneIds.value = broadcastPaneIds.value.filter((id) => id !== paneId)
+    } else {
+      broadcastPaneIds.value = [...broadcastPaneIds.value, paneId]
+    }
+  }
+
+  function toggleBroadcastAll() {
+    const eligible = activePanes.value.filter((p) => p.kind !== 'app-stream').map((p) => p.id)
+    const anyActive = eligible.some((id) => broadcastPaneIds.value.includes(id))
+    broadcastPaneIds.value = anyActive ? [] : eligible
+  }
+
+  function duplicatePane(paneId: string, targetDeskId?: string): TerminalPane | null {
+    const src = activePanes.value.find((p) => p.id === paneId)
+    if (!src) return null
+    return addPane(src.shell, src.args, src.title, src.cwd, targetDeskId || src.deskId || 'local')
+  }
+
   return {
     activePanes,
     activeSplitRatio,
@@ -392,6 +413,7 @@ export const useGridStore = defineStore('grid', () => {
     gridColumns,
     focusedPaneId,
     zoomedPaneId,
+    broadcastPaneIds,
     addPane,
     addAgentPane,
     addShellPane,
@@ -403,6 +425,9 @@ export const useGridStore = defineStore('grid', () => {
     switchPaneAgent,
     switchPaneDesk,
     toggleZoom,
+    toggleBroadcastPane,
+    toggleBroadcastAll,
+    duplicatePane,
     swapPanes,
     navigateSpatial,
     swapSpatial,
