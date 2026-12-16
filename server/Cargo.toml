@@ -1,6 +1,6 @@
 [package]
 name = "niocm-server"
-version = "0.8.9"
+version = "0.9.0"
 edition = "2021"
 description = "NioCM — Agentic Terminal WebSocket daemon & static file host"
 authors = ["Nio Labs Team"]

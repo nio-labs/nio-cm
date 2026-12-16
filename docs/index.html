@@ -4,7 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NioCM — Multi-Desk Agentic Terminal &amp; AI Orchestrator</title>
-  <meta name="description" content="Desktop-grade Multi-Desk Agentic Terminal & AI Orchestrator built with Rust, Vue 3, Tauri v2, and Xterm.js." />
+  <meta name="description" content="One control plane for all your machines, AI coding agents, and parallel workflows. Built with Rust, Vue 3, Tauri v2, and Xterm.js." />
+  <meta property="og:title" content="NioCM — Multi-Desk Agentic Command Center" />
+  <meta property="og:description" content="Run Claude, Gemini, Codex, and NioAI across 10 spatial panes and multiple macOS/Linux/Windows Desks with distributed Fleet tests, Git UI, and safety guardrails." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://nio-labs.github.io/nio-cm/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="NioCM — Multi-Desk Agentic Command Center" />
+  <meta name="twitter:description" content="One Rust + Tauri v2 control plane for multi-desk AI coding agents, distributed Fleet runs, and built-in developer tooling." />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -269,18 +276,23 @@
 
   <div class="wrap">
     <header class="hero">
-      <div class="pill">v0.7.6 · Multi-Desk Agentic Terminal</div>
-      <h1>NioCM — Your Multi-Desk Agentic Command Center</h1>
+      <div class="pill">v0.9.0 · Pre-GA Release Candidate · Product Hunt Ready</div>
+      <h1>One Control Plane for All Your Machines &amp; AI Agents</h1>
       <p class="sub">
-        A fast Rust + Vue 3 + Tauri v2 terminal orchestrator built for AI coding agents and multi-machine workflows.
-        Run up to 10 live panes per workspace, connect local, LAN, Tailscale, and Docker Sandbox Desks, and supervise everything from desktop or mobile.
+        A fast Rust + Vue 3 + Tauri v2 agentic command center for human-agent pair programming.
+        Run up to 10 live panes, orchestrate Claude/Gemini/Codex/NioAI across Local, LAN, Tailscale, and Docker Desks, and ship faster with built-in Git, Search, Fleet Runner, and Prod Safety Guardrails.
       </p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/nio-labs/nio-cm/releases/latest">Download v0.7.6</a>
-        <a class="btn" href="https://github.com/nio-labs/nio-cm">View on GitHub</a>
-        <a class="btn" href="#install">Install CLI / Docker</a>
+        <a class="btn primary" href="https://github.com/nio-labs/nio-cm/releases/latest">Download v0.9.0</a>
+        <a class="btn" href="https://github.com/nio-labs/nio-cm">Star on GitHub</a>
+        <a class="btn" href="#install">NPX / CLI / Docker</a>
       </div>
-      <div class="codebox">
+      <div class="codebox" style="position: relative;">
+        <button
+          id="copyQuickstart"
+          type="button"
+          style="position:absolute;top:10px;right:10px;padding:4px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:11px;cursor:pointer;font-family:inherit;"
+        >Copy</button>
         <div class="comment"># Zero-install quickstart (auto-verifies binary checksum)</div>
         <div>npx @nio-labs/nio-cm</div>
         <div class="comment" style="margin-top:10px;"># macOS &amp; Linux native Desktop App + CLI installer</div>
@@ -299,40 +311,40 @@
       </p>
       <div class="grid">
         <div class="card">
-          <h3>10-Pane Spatial Matrix</h3>
-          <p>Auto-scaling 1×1 to 2×5 grid with drag-to-resize splits, fullscreen zoom (<code>Alt+Z</code>), and 2D spatial focus/swap (<code>Alt+Arrows</code> / <code>Alt+Shift+Arrows</code>) without restarting PTYs.</p>
+          <h3>10-Pane Spatial Grid &amp; Presets</h3>
+          <p>Auto-scaling grid with 1-click presets (<code>1+1</code>, <code>1+2</code>, <code>2x2</code>, <code>3-col</code>), <strong>Pane Lock/Pin</strong> protection, Broadcast Input, and 2D spatial navigation (<code>Alt+Arrows</code>).</p>
         </div>
         <div class="card">
-          <h3>Multi-Desk Mesh &amp; TCP Tunnels</h3>
-          <p>Connect Local, LAN, Tailscale, Cloudflared, Railway, and Koyeb Desks with CSPRNG <code>--token</code> pairing, live CPU/RAM/Disk telemetry, and TCP-over-WebSocket port forwarding.</p>
+          <h3>Multi-Desk Mesh &amp; Sandboxes</h3>
+          <p>Connect Local, LAN, Tailscale (auto-discovered), Cloudflared, Railway, Koyeb, and ephemeral Docker Sandbox Desks with CSPRNG <code>--token</code> pairing and TCP-over-WS tunnels.</p>
         </div>
         <div class="card">
-          <h3>Ephemeral Docker Sandbox Desks</h3>
-          <p>Launch disposable <code>docker run</code> NioCM containers on Local or any connected remote Desk with per-sandbox tokens, optional workspace mounts, and CPU/RAM caps.</p>
+          <h3>Distributed Multi-Desk Fleet Runner</h3>
+          <p>Run Playwright, Vitest, Cargo, or custom matrices across 2–3 or all Desks simultaneously with automatic test sharding, SHA-256 artifacts, and circuit-breaker protection.</p>
         </div>
         <div class="card">
-          <h3>Agent Switching &amp; Handoffs</h3>
-          <p>Run NioAI, AGY, Codex, Claude, OpenCode, or Kilo per pane. Hand off context mid-task via NioDB (<code>.nio/handoffs</code>) and pipe errors straight to an agent with <code>Alt+S</code>.</p>
+          <h3>Nio Assemble &amp; Agent Bake-Off</h3>
+          <p>Assign Planning, Developing, Verifying, and Auditing roles across Desks with Shared GPU Hub, or compare two AI agents side-by-side in isolated Git worktrees.</p>
         </div>
         <div class="card">
-          <h3>MCP Tool Packs (<code>.niocm/tools.json</code>)</h3>
-          <p>Define repo-local or global custom tools once and expose them simultaneously to MCP agents (<code>/mcp</code>) and your <code>Ctrl+K</code> Command Palette.</p>
+          <h3>Desk App Stream &amp; Window Control</h3>
+          <p>Search, launch, focus, resize, close, or stream GUI windows across macOS, Linux, and Windows Desks directly inside your workspace over WebSocket.</p>
         </div>
         <div class="card">
-          <h3>OSC 133/7 &amp; Command Blocks Modal</h3>
-          <p>Shell integration captures exact exit codes, durations, and live <code>cwd</code>. Inspect structured blocks in a clean modal with 1-click <strong>Fix with AI</strong>, copy, and re-run.</p>
+          <h3>File Explorer, Editor &amp; Live Preview</h3>
+          <p>Browse, create, rename, and delete files on any Desk, edit with CodeMirror + minimap, and toggle live Markdown, JSON, and CSV previews.</p>
         </div>
         <div class="card">
-          <h3>Cross-Desk Clipboard &amp; Storage Hub</h3>
-          <p>Sync snippets across Local, remote Desks, and mobile with automatic secret redaction, plus designate a Storage Hub Desk for WebDAV mounts and <code>storage_put</code>/<code>get</code>.</p>
+          <h3>Global Search &amp; Git Panel v2</h3>
+          <p>Workspace-wide Search &amp; Replace (<code>Ctrl+Shift+F</code>) with glob/whole-word filters, plus interactive Git staging, per-hunk diffing, branch compare, and commit drafts.</p>
         </div>
         <div class="card">
-          <h3>Worktrees, Secret Vault &amp; Cron</h3>
-          <p>Isolate parallel agents in Git worktrees, mask API keys in terminal/clipboard output with the <code>.env</code> Vault, and schedule recurring Desk checks.</p>
+          <h3>Scripts, Compose &amp; Desk Inspector</h3>
+          <p>Auto-detect <code>package.json</code>, Cargo, Makefile, and Docker Compose stacks, plus inspect listening TCP ports, top processes, and live log tails.</p>
         </div>
         <div class="card">
-          <h3>Live Multiplayer Share &amp; Doctor</h3>
-          <p>Generate scoped View-Only or Co-Pilot share links for any pane, and run <code>niocm --doctor</code> or Settings Diagnostics to verify PTYs, Git, Docker, and agents.</p>
+          <h3>Prod Safety Shield &amp; Keybindings</h3>
+          <p>Intercepts destructive commands (<code>rm -rf</code>, <code>--force</code>, <code>DROP TABLE</code>) on Prod/Staging Desks, masks <code>.env</code> secrets, and lets you remap shortcuts via <code>Ctrl+/</code>.</p>
         </div>
       </div>
     </div>
@@ -449,20 +461,22 @@
       <div class="grid-2">
         <div class="card">
           <h3>Key Shortcuts</h3>
-          <p style="margin-bottom:10px;"><code>Ctrl+K</code> / <code>Cmd+K</code> — Command Palette &amp; <code>@desk</code> Router</p>
-          <p style="margin-bottom:10px;"><code>Alt+N</code> / <code>Alt+W</code> — New Pane / Close Active Pane</p>
-          <p style="margin-bottom:10px;"><code>Alt+Arrows</code> — Spatial Focus · <code>Alt+Shift+Arrows</code> — Swap Panes</p>
-          <p style="margin-bottom:10px;"><code>Alt+Z</code> — Fullscreen Zoom · <code>Alt+1..0</code> — Jump to Pane</p>
-          <p><code>Alt+S</code> — Pipe selection or latest failed block to AI Agent</p>
+          <p style="margin-bottom:8px;"><code>Ctrl+K</code> / <code>Cmd+K</code> — Command Palette &amp; <code>@desk</code> Router</p>
+          <p style="margin-bottom:8px;"><code>Ctrl+P</code> / <code>Ctrl+H</code> — Quick File Finder / Cross-Desk History</p>
+          <p style="margin-bottom:8px;"><code>Ctrl+Shift+F</code> — Global Code Search &amp; Replace</p>
+          <p style="margin-bottom:8px;"><code>Ctrl+/</code> — Shortcuts Cheat-Sheet &amp; Keybinding Remapper</p>
+          <p style="margin-bottom:8px;"><code>Alt+N</code> / <code>Alt+W</code> — New Pane / Close Pane (guarded if Locked)</p>
+          <p style="margin-bottom:8px;"><code>Alt+Z</code> / <code>Alt+1..0</code> — Zoom Pane / Jump to Pane #1–#10</p>
+          <p><code>Alt+S</code> — Pipe selection or failed block to AI Agent</p>
         </div>
         <div class="grid" style="grid-template-columns: 1fr;">
           <div class="faq-item">
-            <h3>How is NioCM different from NioDE?</h3>
-            <p><strong>NioDE</strong> is a remote visual IDE (file tree, full editor, git UI, HTTP client). <strong>NioCM</strong> is an Agentic Terminal &amp; Multi-Desk Orchestrator focused on running and supervising parallel CLI agents across machines.</p>
+            <h3>What makes NioCM different from a standard terminal or tmux?</h3>
+            <p>NioCM is purpose-built for <strong>multi-machine AI coding workflows</strong>: it combines 10 spatial panes, Tailscale/LAN/Docker Desks, distributed Playwright/Vitest/Cargo Fleet runs, Git staging/diffing, and Prod Command Guardrails in one fast Rust + Tauri v2 app.</p>
           </div>
           <div class="faq-item">
-            <h3>Is remote access authenticated?</h3>
-            <p>Yes. Pass <code>--token</code> or set <code>NIOCM_TOKEN</code> to require Bearer/query token auth on HTTP, REST, MCP, and WebSocket routes. Share links use separate CSPRNG scoped tokens.</p>
+            <h3>Is remote access and production execution safe?</h3>
+            <p>Yes. Pass <code>--token</code> or <code>NIOCM_TOKEN</code> for Bearer/query auth across HTTP, REST, MCP, and WebSocket routes, mask keys in the <code>.env</code> Secret Vault, and rely on Prod-Desk Guardrails before destructive commands execute.</p>
           </div>
         </div>
       </div>
@@ -518,6 +532,15 @@
           var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
           try { localStorage.setItem(key, next); } catch (_) {}
           apply(next);
+        });
+      }
+      var copyBtn = document.getElementById('copyQuickstart');
+      if (copyBtn && navigator.clipboard) {
+        copyBtn.addEventListener('click', function () {
+          navigator.clipboard.writeText('npx @nio-labs/nio-cm').then(function () {
+            copyBtn.textContent = 'Copied!';
+            setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1600);
+          });
         });
       }
     })();

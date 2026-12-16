@@ -1,7 +1,7 @@
-# NioCM — The Agentic Terminal
+# NioCM — The Multi-Desk Agentic Command Center
 
 <p align="center">
-  <strong>Desktop-Grade Multi-Desk Agentic Terminal &amp; AI Orchestrator</strong><br>
+  <strong>One Control Plane for All Your Machines, AI Coding Agents &amp; Parallel Workflows</strong><br>
   Built with Rust + Vue 3 + Tauri v2 + Xterm.js · Powered by NioAI &amp; NioDB
 </p>
 
@@ -9,6 +9,7 @@
   <a href="https://nio-labs.github.io/nio-cm/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-10b981?style=flat-square" alt="GitHub Pages"></a>
   <a href="https://www.npmjs.com/package/@nio-labs/nio-cm"><img src="https://img.shields.io/npm/v/@nio-labs/nio-cm.svg?style=flat-square" alt="npm version"></a>
   <a href="https://github.com/nio-labs/nio-cm/actions/workflows/ci.yml"><img src="https://github.com/nio-labs/nio-cm/actions/workflows/ci.yml/badge.svg" alt="CI Status"></a>
+  <a href="https://github.com/nio-labs/nio-cm/releases/latest"><img src="https://img.shields.io/github/v/release/nio-labs/nio-cm?style=flat-square&color=0f766e" alt="Latest Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
 </p>
 
@@ -20,13 +21,16 @@
 
 ---
 
-## Overview
+## Why NioCM?
 
-**NioCM** (Nio Command Center) is an agentic terminal designed for human-agent pair programming. It combines a high-performance Rust PTY WebSocket backend with a responsive Vue 3 + Shadcn desktop interface featuring a 10-pane spatial grid.
+Modern AI-assisted development doesn't happen in a single terminal tab. You run **Claude Code, Gemini CLI, Codex, and NioAI** in parallel, test across **macOS, Linux, and Windows**, manage **dev servers, Docker Compose stacks, and Git branches**, and supervise remote VMs or GPU boxes.
 
-- **Frontend**: Vue 3 (Composition API) + Shadcn-Vue tokens + Tailwind CSS + `@xterm/xterm` (FitAddon, WebLinksAddon).
-- **Backend**: Rust (`axum` + `tokio` + `portable-pty`) serving both static PWA assets and WebSocket PTY streams on `http://localhost:1422`.
-- **Heart of the Terminal**: Native integration with **NioAI** (`nio`).
+**NioCM** unifies all of this into a single lightweight Rust binary (`niocm`) + native Tauri v2 desktop app & installable PWA:
+
+- **Zero-lag 10-pane spatial grid** with quick layout presets (`1+1`, `1+2`, `2x2`, `3-col`), drag-to-resize splits, and **Pane Lock/Pin** protection.
+- **Multi-Desk Mesh** over Local, LAN, Tailscale (auto-discovered), Cloudflared, Railway, Koyeb, and ephemeral **Docker Sandboxes**.
+- **Distributed Multi-Desk Fleet Runner** to shard and execute Playwright, Vitest, Cargo, or custom commands across 2–3 or all Desks simultaneously.
+- **Built-in IDE & Safety Essentials**: Workspace File Explorer, CodeMirror Editor with Live Markdown/JSON/CSV Preview, Global Search & Replace, Git Stage/Diff/Hunk/Branch Compare/Commit Drafts, Process/Port/Log Inspector, and **Prod-Desk Command Guardrails**.
 
 ---
 
@@ -42,32 +46,7 @@
 
 ## Quick Start
 
-### 1. One-Line Desktop App Installer (macOS & Linux)
-
-Install the full **NioCM Desktop Application** and CLI with one command:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash
-```
-
-- **macOS**: Downloads and installs `NioCM.app` into `/Applications` and configures the `niocm` CLI in your `PATH`.
-- **Linux**: Downloads and installs `NioCM.AppImage`, creates a desktop menu entry (`.desktop`), and configures the `niocm` / `niocm-desktop` CLI.
-- **NioAI Agent**: Automatically bundles and verifies the **NioAI** (`nio`) agent.
-
-> **Windows**: Download the Windows installer (`.exe` setup or `.msi`) from [GitHub Releases](https://github.com/nio-labs/nio-cm/releases/latest).
-
-### 2. Standalone CLI Daemon Only (Headless / Servers)
-
-For remote servers, Docker, or headless environments without a desktop GUI:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash -s -- --cli
-niocm
-```
-
-### 3. Instant Run with NPX (Zero-Install)
-
-Run NioCM directly in any directory without installing:
+### 1. Instant Run with NPX (Zero-Install)
 
 ```bash
 npx @nio-labs/nio-cm
@@ -75,54 +54,87 @@ npx @nio-labs/nio-cm
 npx niocm
 ```
 
-Or install globally via npm:
+Auto-detects your OS/arch, verifies the native binary via SHA-256 checksums, caches it in `~/.niocm/bin`, and launches the daemon on `http://localhost:1422`.
+
+### 2. One-Line Desktop App Installer (macOS & Linux)
 
 ```bash
-npm install -g @nio-labs/nio-cm
-niocm
+curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash
 ```
 
-Under the hood, `npx @nio-labs/nio-cm` auto-detects your OS/arch, downloads and verifies the native binary via SHA-256 checksums, caches it in `~/.niocm/bin`, and launches the daemon.
+> **Windows**: Download the Windows installer (`.exe` setup or `.msi`) from [GitHub Releases](https://github.com/nio-labs/nio-cm/releases/latest).
+
+### 3. Standalone CLI Daemon Only (Headless / Remote Desks)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash -s -- --cli
+NIOCM_TOKEN=my_secret niocm --port 1422
+```
+
+Verify your environment, PTYs, Git, Docker, Tailscale, and installed AI agents anytime:
+
+```bash
+niocm --doctor
+```
 
 ### 4. Docker
 
 ```bash
 docker run -d \
   -p 1422:1422 \
+  -e NIOCM_TOKEN=my_secret \
   --name nio-cm \
   ghcr.io/nio-labs/nio-cm:latest
 ```
 
 ### 5. 1-Click Cloud Deploy
 
-Deploy your personal remote Agentic Terminal in seconds:
+- **Railway**: [![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template?template=https%3A%2F%2Fgithub.com%2Fnio-labs%2Fnio-cm)
+- **Koyeb**: [![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?type=git&repository=github.com/nio-labs/nio-cm&branch=main&name=nio-cm)
 
-- **Railway**: Click the [![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template?template=https%3A%2F%2Fgithub.com%2Fnio-labs%2Fnio-cm) button. Automatic Dockerfile detection with port mapping and `/health` probes.
-- **Koyeb**: Click the [![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?type=git&repository=github.com/nio-labs/nio-cm&branch=main&name=nio-cm) button or deploy using `koyeb.yaml`.
+---
 
-### 6. Build & Run from Source
+## Core Features
 
-```bash
-# Build frontend
-cd web && pnpm install && pnpm run build && cd ..
+### Multi-Desk Orchestration & AI Agents
+- **Multi-Agent Switching & Bake-Off**: Switch seamlessly between `NioAI`, `AGY`, `Codex`, `Claude`, `Cline`, `OpenCode`, and `Kilo` per pane, or launch a side-by-side **Agent Bake-Off** in isolated Git worktrees.
+- **Nio Assemble + Shared GPU Hub**: Assign Planning, Developing, Verifying, and Auditing roles across Desks with optional Shared GPU Hub env injection.
+- **Distributed Fleet Runner**: Run Playwright E2E, Vitest, Cargo, or custom commands across multiple Desks with automatic test sharding, artifact SHA-256 collection, and circuit-breaker protection.
+- **Desk App Stream & Window Control**: Search, launch, focus, resize, close, or stream GUI windows across macOS, Linux, and Windows Desks over WebSocket.
+- **Broadcast Input & Quick-Macro Bar**: Mirror keystrokes across chosen panes simultaneously, or pin repetitive commands to the 1-click **Macro Bar**.
 
-# Build & run Rust daemon
-cargo build --release --manifest-path server/Cargo.toml
-./target/release/niocm
-```
+### Built-In Developer Tooling
+- **Workspace File Explorer & CodeMirror Editor**: Browse, create, rename, and delete files on any Desk, edit with syntax highlighting + minimap, and toggle **Live Markdown / JSON / CSV Preview**.
+- **Global Code Search & Replace (`Ctrl+Shift+F`)**: Case-sensitive, whole-word (`\b`), and include/exclude glob filtering with dry-run preview and multi-file replace.
+- **Interactive Git Panel**: Stage/unstage files or individual hunks, switch/create branches, `Fetch`/`Pull`, discard changes, **Compare vs `main`**, copy PR summaries, and auto-draft Conventional Commit messages.
+- **Project Scripts & Docker Compose Launcher**: Auto-detect `package.json`, `Cargo.toml`, `Makefile`, and `docker-compose.yml` services with 1-click pane execution and `up`/`down`/`restart`/`logs`.
+- **Process, Port & Live Log Inspector**: View listening TCP ports (with 1-click open or remote tunnel), top CPU/RAM processes (with Kill), and auto-tailing workspace logs.
 
-Visit **`http://localhost:1422`** in your browser, or click **Install** to add NioCM to your desktop.
+### Security, Reliability & Mobile
+- **Prod-Desk Command Guardrails**: Intercepts destructive commands (`rm -rf`, `git push --force`, `git reset --hard`, `DROP TABLE`, `docker system prune`, `kubectl delete`) with a **Command Safety Shield** confirmation modal.
+- **`.env` Secret Vault & Token Redaction**: Masks API keys and secrets in terminal output, clipboard, and Fleet logs.
+- **TCP-over-WS Port Tunnels & Live Share Links**: Forward remote ports locally (`/ws/tunnel`) or share scoped, expiring View-Only / Co-Pilot links (`?st=...`).
+- **Quick-Start Wizard & Shortcuts Remapper (`Ctrl+/`)**: Check environment readiness in 1 click, launch starter workspace templates, and remap modal keybindings.
+- **Mobile PWA Deck**: Installable on iOS/Android/Desktop with a touch keybar (`Esc`, `Tab`, `^C`, `^D`, arrows) and QR-code Desk pairing.
 
-### 7. Development Mode (with HMR)
+---
 
-```bash
-# Terminal 1: Backend daemon
-cargo run --manifest-path server/Cargo.toml
+## Keyboard Shortcuts
 
-# Terminal 2: Frontend with Vite HMR
-cd web && pnpm dev
-```
-Open **`http://localhost:5174`**.
+| Shortcut | Action |
+|---|---|
+| `Ctrl+K` / `Cmd+K` | Open Command Palette & `@desk` / `#intent` Router |
+| `Ctrl+P` | Quick File Finder (fuzzy search active Desk) |
+| `Ctrl+H` | Search Command History across all Desks |
+| `Ctrl+Shift+F` | Global Code Search & Replace |
+| `Ctrl+/` | Keyboard Shortcuts & Keybinding Remapper |
+| `Ctrl+Space` | Push-to-Talk Prompt Bar |
+| `Alt+N` / `Alt+Shift+N` | New AI Agent Pane / New Shell Pane |
+| `Alt+W` | Close Active Pane (protected if Pane is Locked/Pinned) |
+| `Alt+Z` | Zoom / Restore Active Pane |
+| `Alt+1..0` | Jump to Pane `#1`–`#10` |
+| `Alt+Arrows` / `Alt+Shift+Arrows` | Spatial Focus / Swap Panes |
+| `Alt+S` | Send Selection or Failed Block to AI Agent |
 
 ---
 
@@ -137,6 +149,7 @@ OPTIONS:
     --host, -H <host>  Host to bind to (default: 0.0.0.0 or HOST env)
     --token <token>    Require bearer/query token auth (or NIOCM_TOKEN env)
     --pair             Print Desk pairing JSON & token and exit
+    --doctor           Run environment & agent diagnostics and exit
     --version, -V      Print version and exit
     --help, -h         Print help information
 
@@ -150,89 +163,36 @@ ENVIRONMENT:
 
 ---
 
-## Features & Shortcuts
-
-- 🖥️ **Desktop PWA + Native App + System Tray**: Runs on `http://localhost:1422`, installable as an offline-capable PWA or native Tauri v2 desktop app with hide-to-tray background daemon mode.
-- 🌐 **Multi-Desk Mesh & Tunneling**: Connect Local, LAN, Tailscale (auto-discovered), Cloudflared, and Railway Cloud Desks with `--token` / `--pair` auth, live `CPU`/`RAM`/`Disk` telemetry, and TCP-over-WS port forwarding (`/ws/tunnel`).
-- 🤖 **Multi-Agent Switching & Handoff**: Switch seamlessly between `NioAI`, `AGY`, `Codex`, `Claude`, `Cline`, `OpenCode`, and `Kilo` per pane, or hand off context via NioDB MCP (`get_handoff` / `save_handoff`) and `pane_spawn` / `pane_send` / `pane_read`.
-- 🧠 **Shared Desk Memory (`NioDB` + `Dolphin`)**: Opt-in cross-machine memory storing compact task summaries, decisions, and commands with natural-language recall and 1-click pane injection.
-- 💾 **Shared Desk Storage Hub + WebDAV**: Designate a large-disk Desk as Storage Hub (`/api/storage/*`, `/webdav`, and `storage_list`/`storage_put`/`storage_get` MCP tools) plus drag-and-drop file uploads onto any pane.
-- 🔗 **Live Multiplayer Share Links**: Generate scoped, expiring View-Only or Co-Pilot links (`?st=...`) for a single pane without exposing your full Desk token.
-- 🧱 **Structured Command & Agent Blocks**: Inspect captured commands as collapsible blocks with duration, output, Copy, Save to NioDB, Ask AI, and Re-run on any Desk.
-- ⌘ **Command Palette & `@desk` / `#intent` Router (`Ctrl+K`)**: Fuzzy-jump across panes, workspaces, shortcuts, or type `@all git pull` / `@m1 fix tests` (with optional `@alias` and auto-detected agents).
-- 🛠️ **Desk Automation & Isolation**: Git Worktree isolation for parallel agents, `.env` Secret Vault + automatic token/key redaction, Scheduled Cron Jobs, CodeMirror Editor modal, and automatic PTY scrollback snapshots across restarts.
-- 🪟 **10-Pane Spatial Grid & 2D Navigation**: Dynamic grid (`1..10` panes) with `Alt + Arrows`, `Alt + Shift + Arrows` swap, `Alt + Z` zoom, `Alt + N` agent, `Alt + Shift + N` shell, `Alt + W` close, and `Alt + 1..0` jump.
-- 🛡️ **Ecosystem Ready**: Aligned with `nio`, `nio-db`, `nio-js`, and `nio-guard`.
-
----
-
-## Install NioCM as a PWA Desktop App
-
-Build the frontend and open `http://localhost:1422`. In Settings → Desktop app,
-choose **Install NioCM** when your browser offers installation. You can also use
-the browser's install menu. On iPhone and iPad, use **Share → Add to Home Screen**.
-PWA installation and service workers require HTTPS or a trusted localhost origin.
-The development server does not register a service worker, so HMR remains uncached.
-
-On supported desktop Chrome and Edge installations, use the browser's title-bar
-toggle to show or hide the window title bar. NioCM supports Window Controls Overlay
-and reserves room for the native window buttons. The browser controls this toggle;
-it is not available from a normal browser tab.
-
-After the first successful visit, the production service worker caches the
-interface, icons, and bundled Google Sans Code fonts. Workspace layouts and
-settings continue to use browser storage. Terminal processes still require the
-running NioCM daemon; the service worker does not cache WebSocket traffic or
-`/health` responses. Optional fonts from Google Fonts require an internet connection.
-
----
-
-## Native Desktop App (Tauri)
-
-The same UI ships as a native desktop application for **Windows, macOS, and
-Linux**. The Tauri shell (`src-tauri/`) runs the `niocm` daemon as a bundled
-sidecar and loads `web/dist`; panes connect to `ws://127.0.0.1:1422` exactly as
-before. The daemon is pinned to loopback in this mode, so PTY sessions are never
-exposed to the network. If a daemon is already running, the app attaches to it
-instead of starting a second one, and on exit it asks the daemon to reap every
-PTY session (`POST /shutdown`) before terminating it.
-
-### Install Desktop App
+## Build & Run from Source
 
 ```bash
-# macOS & Linux one-line installer
-curl -fsSL https://raw.githubusercontent.com/nio-labs/nio-cm/main/install.sh | bash
+# 1. Build frontend
+cd web && pnpm install && pnpm run build && cd ..
+
+# 2. Build & run Rust daemon
+cargo build --release --manifest-path server/Cargo.toml
+./target/release/niocm
 ```
 
-Or download release packages directly from [GitHub Releases](https://github.com/nio-labs/nio-cm/releases/latest):
-- **macOS (Apple Silicon)**: `NioCM_*_aarch64.dmg`
-- **macOS (Intel)**: `NioCM_*_x64.dmg`
-- **Linux (x64)**: `NioCM_*_amd64.AppImage` or `NioCM_*_amd64.deb`
-- **Windows (x64)**: `NioCM_*_x64-setup.exe` or `NioCM_*_x64_en-US.msi`
-
-### Building from Source
-
-Prerequisites (once per OS):
-
-- **Linux**: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`
-- **macOS**: Xcode + Command Line Tools
-- **Windows**: MSVC Build Tools (C++ workload); WebView2 runtime (preinstalled on Win10/11)
-- All: Node 22+, pnpm, Rust stable
+### Development Mode (HMR)
 
 ```bash
-pnpm install            # once, installs the Tauri CLI at the repo root
-pnpm install --dir web  # once, frontend dependencies
-pnpm desktop:dev        # run the desktop app with HMR
-pnpm desktop:build      # produce platform installers (msi/exe, dmg, deb/AppImage)
+# Terminal 1: Backend daemon
+cargo run --manifest-path server/Cargo.toml
+
+# Terminal 2: Frontend with Vite HMR
+cd web && pnpm dev
 ```
 
-`desktop:dev` and `desktop:build` automatically build the `niocm` daemon and
-stage it as a Tauri sidecar (`scripts/stage-sidecar.mjs` → `src-tauri/binaries/`);
-run `pnpm desktop:sidecar` on its own after changing the Rust daemon. To
-regenerate the app icons from `web/public/logo.svg`:
+### Native Desktop App (Tauri v2)
+
+Prerequisites: Node 22+, pnpm, Rust stable, plus platform WebView/build tools (MSVC on Windows, Xcode CLT on macOS, `libwebkit2gtk-4.1-dev` / `libgtk-3-dev` on Linux).
 
 ```bash
-node_modules/.bin/tauri icon web/public/logo.svg -o src-tauri/icons
+pnpm install            # installs Tauri CLI at repo root
+pnpm install --dir web  # installs frontend dependencies
+pnpm desktop:dev        # run desktop app with HMR
+pnpm desktop:build      # build platform installers (.exe/.msi, .dmg, .AppImage/.deb)
 ```
 
 ---

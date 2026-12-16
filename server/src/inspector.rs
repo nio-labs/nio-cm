@@ -162,7 +162,7 @@ fn collect_processes() -> Vec<ProcessInfo> {
 }
 
 fn collect_listening_ports(procs: &[ProcessInfo]) -> Vec<ListeningPort> {
-    let mut ports = {
+    let mut ports: Vec<ListeningPort> = {
         #[cfg(target_os = "windows")]
         {
             Command::new("netstat")
@@ -211,7 +211,7 @@ fn collect_listening_ports(procs: &[ProcessInfo]) -> Vec<ListeningPort> {
                             });
                         }
                     }
-                    by_port.into_values().collect()
+                    by_port.into_values().collect::<Vec<ListeningPort>>()
                 })
                 .unwrap_or_default()
         }
