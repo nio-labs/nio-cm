@@ -39,6 +39,8 @@ pub struct AppStreamConfig {
     #[serde(default = "default_jpeg_quality")]
     pub jpeg_quality: u8,
     #[serde(default)]
+    pub ghost_display: bool,
+    #[serde(default)]
     pub allowed_apps: Vec<String>,
 }
 
@@ -58,6 +60,7 @@ impl Default for AppStreamConfig {
             allow_input: true,
             max_fps: default_max_fps(),
             jpeg_quality: default_jpeg_quality(),
+            ghost_display: false,
             allowed_apps: Vec::new(),
         }
     }
@@ -385,7 +388,8 @@ pub fn list_open_windows() -> Vec<OpenWindowEntry> {
     Vec::new()
 }
 
-fn spawn_validated_app(app: &InstalledAppEntry) -> Result<(), String> {
+fn spawn_validated_app(app: &InstalledAppEntry, ghost_display: bool) -> Result<(), String> {
+    let _ = ghost_display;
     #[cfg(target_os = "windows")]
     {
         Command::new("cmd")
@@ -415,11 +419,18 @@ fn spawn_validated_app(app: &InstalledAppEntry) -> Result<(), String> {
             return Err("Empty Exec command".to_string());
         };
         let rest: Vec<&str> = parts.collect();
-        Command::new(bin)
-            .args(rest)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
+        let mut cmd = Command::new(bin);
+        cmd.args(rest).stdout(Stdio::null()).stderr(Stdio::null());
+        if ghost_display {
+            // Best-effort isolated Xvfb virtual display :99 so remote streams don't hijack host cursor
+            let _ = Command::new("Xvfb")
+                .args([":99", "-screen", "0", "1280x800x24"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            cmd.env("DISPLAY", ":99");
+        }
+        cmd.spawn()
             .map_err(|e| format!("Failed to launch {}: {e}", app.name))?;
         Ok(())
     }
@@ -574,6 +585,7 @@ Add-Type -AssemblyName System.Drawing
 $sig = @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 public struct RECT {{ public int Left; public int Top; public int Right; public int Bottom; }}
 '@
 $w32 = Add-Type -MemberDefinition $sig -Name NioCap -Namespace Nio -PassThru
@@ -591,7 +603,10 @@ while ($true) {{
   $ht = [Math]::Max(1, $r.Bottom - $r.Top)
   $bmp = New-Object System.Drawing.Bitmap($w, $ht)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+  $hdc = $g.GetHdc()
+  $ok = $w32::PrintWindow($h, $hdc, 2)
+  $g.ReleaseHdc($hdc)
+  if (-not $ok) {{ $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size) }}
   $ms = New-Object System.IO.MemoryStream
   $bmp.Save($ms, $enc, $ep)
   $b64 = [Convert]::ToBase64String($ms.ToArray())
@@ -920,10 +935,12 @@ async fn handle_app_stream_socket(socket: WebSocket, window_id: String, cfg: App
     let stop_flag = Arc::new(AtomicBool::new(false));
     let wake_flag = Arc::new(AtomicBool::new(true));
     let closed_flag = Arc::new(AtomicBool::new(false));
+    let slow_flag = Arc::new(AtomicBool::new(false));
 
     let cap_stop = stop_flag.clone();
     let cap_wake = wake_flag.clone();
     let cap_closed = closed_flag.clone();
+    let cap_slow = slow_flag.clone();
     let cap_wid = window_id.clone();
     let fps = cfg.max_fps.clamp(1, 30) as u64;
     let quality = cfg.jpeg_quality;
@@ -1005,9 +1022,11 @@ async fn handle_app_stream_socket(socket: WebSocket, window_id: String, cfg: App
                 Ok(None) => {}
             }
 
-            // Idle-freeze: drop to ~1fps if unchanged for > 1.2s until input wakes it
+            // Idle-freeze: drop to ~1fps if unchanged for > 1.2s; halve FPS under slow WS backpressure
             let sleep_dur = if last_change.elapsed() > Duration::from_millis(1200) {
                 Duration::from_millis(800)
+            } else if cap_slow.load(Ordering::Relaxed) {
+                interval.saturating_mul(2)
             } else {
                 interval
             };
@@ -1023,9 +1042,11 @@ async fn handle_app_stream_socket(socket: WebSocket, window_id: String, cfg: App
                 }
                 let frame = frame_rx.borrow_and_update().clone();
                 if let Some(bytes) = frame {
+                    let t0 = Instant::now();
                     if ws_tx.send(Message::Binary(bytes)).await.is_err() {
                         break;
                     }
+                    slow_flag.store(t0.elapsed() > Duration::from_millis(90), Ordering::Relaxed);
                 }
                 if closed_flag.load(Ordering::Relaxed) {
                     let _ = ws_tx.send(Message::Text(json!({ "type": "window_closed" }).to_string())).await;
@@ -1203,7 +1224,8 @@ pub async fn launch_app_handler(
                 .into_iter()
                 .map(|w| w.window_id)
                 .collect();
-            spawn_validated_app(&app).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            spawn_validated_app(&app, cfg.ghost_display)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
             // Poll up to ~3s for splash-screen / multi-process window emergence
             let needle = app.name.to_lowercase();

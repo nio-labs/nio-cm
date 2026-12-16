@@ -899,6 +899,10 @@ function saveEdit() {
                     <input v-model="appsStore.config.allow_input" type="checkbox" class="accent-primary" @change="saveAppStreamPolicy" />
                     <span>Allow Input Control</span>
                   </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input v-model="appsStore.config.ghost_display" type="checkbox" class="accent-primary" @change="saveAppStreamPolicy" />
+                    <span>Ghost Display (Xvfb / Off-screen)</span>
+                  </label>
                 </div>
                 <div class="flex items-center gap-2">
                   <input

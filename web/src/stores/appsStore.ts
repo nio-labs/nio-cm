@@ -8,6 +8,7 @@ export interface AppStreamConfig {
   allow_input: boolean
   max_fps: number
   jpeg_quality: number
+  ghost_display?: boolean
   allowed_apps: string[]
 }
 
@@ -33,6 +34,7 @@ export const useAppsStore = defineStore('apps', () => {
     allow_input: true,
     max_fps: 15,
     jpeg_quality: 75,
+    ghost_display: false,
     allowed_apps: [],
   })
   const installedApps = ref<InstalledAppEntry[]>([])

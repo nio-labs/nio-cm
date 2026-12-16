@@ -116,6 +116,14 @@ function handleKeydown(ev: KeyboardEvent) {
   }
 }
 
+watch(
+  () => props.initialMode,
+  (next) => {
+    mode.value = next
+    query.value = ''
+  }
+)
+
 onMounted(async () => {
   await fetchResults()
   await nextTick()

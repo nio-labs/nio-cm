@@ -1,0 +1,36 @@
+import { test, expect } from '@playwright/test'
+
+test.describe('NioCM E2E Smoke', () => {
+  test('renders NioCM shell, opens Command Palette (Ctrl+K), Fleet Runner, and QuickSearch (Ctrl+P/H)', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page).toHaveTitle(/NioCM/i)
+
+    // Open Command Palette via Ctrl+K
+    await page.keyboard.press('Control+k')
+    await expect(page.getByPlaceholder(/Type @desk/i)).toBeVisible()
+
+    // Open Distributed Fleet Runner from Command Palette
+    await page.getByText('Open Distributed Fleet Runner').click()
+    await expect(page.getByText('Distributed Fleet Runner')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Playwright E2E/i })).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Open QuickSearch File Finder via Ctrl+P
+    await page.keyboard.press('Control+p')
+    await expect(page.getByPlaceholder(/Fuzzy find file/i)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Open Cross-Desk Command History via Ctrl+H
+    await page.keyboard.press('Control+h')
+    await expect(page.getByPlaceholder(/Search commands across all Desks/i)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Open Desk Apps & Window Control from Command Palette
+    await page.keyboard.press('Control+k')
+    await page.getByText('Open Desk Apps & Window Control').click()
+    await expect(page.getByText('Desk Apps & Window Control')).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+  })
+})

@@ -205,6 +205,26 @@ async function handleShareApp() {
   } catch {}
 }
 
+async function handleFileDrop(ev: DragEvent) {
+  const file = ev.dataTransfer?.files?.[0]
+  if (!file || !meta.value) return
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(deskStore.deskHttpUrl(meta.value.deskId, '/api/files'), {
+      method: 'POST',
+      body: form,
+    })
+    const data = await res.json()
+    if (data?.ok) {
+      shareNotice.value = `Uploaded ${file.name}`
+      setTimeout(() => {
+        shareNotice.value = ''
+      }, 3000)
+    }
+  } catch {}
+}
+
 async function handleAiSnapshot() {
   if (!meta.value) return
   try {
@@ -309,8 +329,13 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Stream Canvas -->
-    <div ref="containerEl" class="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+    <!-- Stream Canvas (supports Drag-Drop File Upload Bridge) -->
+    <div
+      ref="containerEl"
+      @dragover.prevent
+      @drop.prevent="handleFileDrop"
+      class="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden"
+    >
       <canvas
         ref="canvasEl"
         tabindex="0"
