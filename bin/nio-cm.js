@@ -201,36 +201,10 @@ async function ensureNioBinary() {
     if (fs.existsSync(c)) return c;
   }
 
-  // 3. Not found — install @nio-labs/nio-ai (npm first, then curl fallback)
-  console.log('[nio-cm] Bundling required NioAI agent (@nio-labs/nio-ai)...');
-
-  // Attempt A: via npx / npm
-  try {
-    execSync('npx -y @nio-labs/nio-ai --version', { stdio: ['pipe', 'pipe', 'ignore'], timeout: 30000 });
-    for (const c of candidates) {
-      if (fs.existsSync(c)) return c;
-    }
-  } catch {}
-
-  // Attempt B: direct native curl/powershell fallback
-  try {
-    if (isWin) {
-      execSync('powershell -NoProfile -Command "irm https://raw.githubusercontent.com/nio-labs/nio/main/install.ps1 | iex"', {
-        stdio: ['pipe', 'inherit', 'inherit'],
-        timeout: 60000
-      });
-    } else {
-      execSync('curl -fsSL https://raw.githubusercontent.com/nio-labs/nio/main/install.sh | bash', {
-        stdio: ['pipe', 'inherit', 'inherit'],
-        timeout: 60000
-      });
-    }
-    for (const c of candidates) {
-      if (fs.existsSync(c)) return c;
-    }
-  } catch (err) {
-    console.warn(`[nio-cm] Warning: Could not automatically bundle @nio-labs/nio-ai: ${err.message}`);
-    console.warn('[nio-cm] You can install it manually with: npx @nio-labs/nio-ai');
+  // 3. Not found — do not block startup with nested npx/curl; notify and launch immediately
+  const args = process.argv.slice(2);
+  if (!args.includes('--help') && !args.includes('-h') && !args.includes('--version') && !args.includes('-V')) {
+    console.log('[nio-cm] Optional NioAI CLI (`nio`) not found; install anytime with: npx @nio-labs/nio-ai');
   }
 
   return null;
