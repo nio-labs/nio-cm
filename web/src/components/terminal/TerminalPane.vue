@@ -202,6 +202,7 @@ async function saveDetectedSecretToVault() {
 
 function sendQuickReply(seq: string) {
   quickRepliesDismissed.value = true
+  lastPromptTail.value = ''
   if (!props.pane.sessionId) return
   paneStatus.value = 'running'
   ws.sendCommand('pty_write', { sessionId: props.pane.sessionId, data: seq }, activeDeskId.value).catch(() => {})
@@ -883,6 +884,13 @@ onMounted(async () => {
   term.onData((data) => {
     if (paneStatus.value === 'needs_input') {
       quickRepliesDismissed.value = true
+    }
+    if (data.includes('\r') || data.includes('\n') || data.includes('\x03')) {
+      quickRepliesDismissed.value = true
+      lastPromptTail.value = ''
+      if (paneStatus.value === 'needs_input') {
+        paneStatus.value = 'running'
+      }
     }
     if (props.pane.shell === 'nio') {
       if (data === '\x03') {
