@@ -201,10 +201,26 @@ async function ensureNioBinary() {
     if (fs.existsSync(c)) return c;
   }
 
-  // 3. Not found — do not block startup with nested npx/curl; notify and launch immediately
-  const args = process.argv.slice(2);
-  if (!args.includes('--help') && !args.includes('-h') && !args.includes('--version') && !args.includes('-V')) {
-    console.log('[nio-cm] Optional NioAI CLI (`nio`) not found; install anytime with: npx @nio-labs/nio-ai');
+  // 3. Not found — install directly via native installer with visible progress (no silent nested npx hang)
+  console.log('[nio-cm] Installing required NioAI CLI (nio)...');
+  try {
+    if (isWin) {
+      execSync('powershell -NoProfile -Command "irm https://raw.githubusercontent.com/nio-labs/nio/main/install.ps1 | iex"', {
+        stdio: ['pipe', 'inherit', 'inherit'],
+        timeout: 120000
+      });
+    } else {
+      execSync('curl -fsSL https://raw.githubusercontent.com/nio-labs/nio/main/install.sh | sh', {
+        stdio: ['pipe', 'inherit', 'inherit'],
+        timeout: 120000
+      });
+    }
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
+    }
+  } catch (err) {
+    console.warn(`[nio-cm] Warning: Could not automatically install NioAI CLI: ${err.message}`);
+    console.warn('[nio-cm] You can install it manually with: curl -fsSL https://raw.githubusercontent.com/nio-labs/nio/main/install.sh | sh');
   }
 
   return null;
@@ -212,16 +228,22 @@ async function ensureNioBinary() {
 
 async function main() {
   try {
-    const binPath = await ensureBinary();
-    // Ensure NioAI agent is bundled and ready
-    await ensureNioBinary();
-
     const args = process.argv.slice(2);
+    const isMetaFlag = args.includes('--help') || args.includes('-h') || args.includes('--version') || args.includes('-V');
+    const binPath = await ensureBinary();
+    const nioPath = isMetaFlag ? null : await ensureNioBinary();
+
+    const env = { ...process.env };
+    if (nioPath) {
+      const nioDir = path.dirname(nioPath);
+      const sep = os.platform() === 'win32' ? ';' : ':';
+      env.PATH = env.PATH ? `${nioDir}${sep}${env.PATH}` : nioDir;
+    }
 
     const child = spawn(binPath, args, {
       stdio: 'inherit',
       cwd: process.cwd(),
-      env: process.env
+      env
     });
 
     const forwardSignal = (sig) => {
