@@ -83,13 +83,27 @@ async function ensureBinary() {
   const { assetName, binName, ext } = getPlatformInfo();
 
   // 2. Check system PATH if niocm or nio-cm is already installed and matches version
+  const selfReal = (() => {
+    try { return fs.realpathSync(__filename); } catch { return __filename; }
+  })();
   for (const cmdName of ['niocm', 'nio-cm']) {
     try {
       const lookupCmd = os.platform() === 'win32' ? `where ${cmdName}` : `which ${cmdName}`;
-      const sysBin = execSync(lookupCmd, { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim().split(/\r?\n/)[0];
-      if (sysBin && fs.existsSync(sysBin)) {
+      const matches = execSync(lookupCmd, { stdio: ['pipe', 'pipe', 'ignore'] })
+        .toString()
+        .trim()
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const sysBin of matches) {
+        if (!fs.existsSync(sysBin)) continue;
+        let realBin = sysBin;
+        try { realBin = fs.realpathSync(sysBin); } catch {}
+        if (realBin === selfReal || sysBin.includes('_npx') || sysBin.includes('node_modules')) {
+          continue;
+        }
         try {
-          const verOutput = execSync(`"${sysBin}" --version`, { stdio: ['pipe', 'pipe', 'ignore'] }).toString();
+          const verOutput = execSync(`"${sysBin}" --version`, { stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 }).toString();
           if (verOutput.includes(VERSION)) {
             return sysBin;
           }
