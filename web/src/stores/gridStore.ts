@@ -452,6 +452,22 @@ export const useGridStore = defineStore('grid', () => {
     return addPane(src.shell, src.args, src.title, src.cwd, targetDeskId || src.deskId || 'local')
   }
 
+  const activePreview = ref<{
+    target: { kind: 'web' | 'image' | 'markdown'; title: string; url?: string; filePath?: string }
+    deskId: string
+  } | null>(null)
+
+  function openPreview(
+    target: { kind: 'web' | 'image' | 'markdown'; title: string; url?: string; filePath?: string },
+    deskId: string
+  ) {
+    activePreview.value = { target, deskId }
+  }
+
+  function closePreview() {
+    activePreview.value = null
+  }
+
   return {
     activePanes,
     activeSplitRatio,
@@ -480,5 +496,8 @@ export const useGridStore = defineStore('grid', () => {
     navigateSpatial,
     swapSpatial,
     replaceActiveLayout,
+    activePreview,
+    openPreview,
+    closePreview,
   }
 })

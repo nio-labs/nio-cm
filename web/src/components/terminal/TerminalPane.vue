@@ -20,7 +20,6 @@ import Badge from '../ui/Badge.vue'
 import AppModal from '../ui/AppModal.vue'
 const CodeEditorModal = defineAsyncComponent(() => import('./CodeEditorModal.vue'))
 import PaneBlocksView, { type CommandBlock } from './PaneBlocksView.vue'
-import PanePreviewDrawer, { type PreviewTarget } from './PanePreviewDrawer.vue'
 import DiffReviewModal from './DiffReviewModal.vue'
 import { ArrowsPointingOutIcon, ArrowsPointingInIcon, XMarkIcon, CpuChipIcon, CommandLineIcon, FolderOpenIcon, EllipsisHorizontalIcon, ChevronDownIcon, ChevronUpIcon, ClipboardDocumentIcon, ClipboardIcon, CodeBracketIcon } from '@heroicons/vue/24/outline'
 
@@ -85,7 +84,6 @@ function cancelGuardedExecution() {
   ).catch(() => {})
 }
 const detectedPorts = ref<number[]>([])
-const previewTarget = ref<PreviewTarget | null>(null)
 const tunnelStore = useTunnelStore()
 const alertStore = useAlertStore()
 
@@ -110,33 +108,38 @@ async function resolveTunnelLocalPort(port: number): Promise<number> {
 
 async function openInlinePortPreview(port: number) {
   const localPort = await resolveTunnelLocalPort(port)
-  previewTarget.value = {
-    kind: 'web',
-    title: `localhost:${localPort}`,
-    url: `http://127.0.0.1:${localPort}`,
-  }
-  await nextTick()
-  fitTerminalAndNotifyPty()
+  gridStore.openPreview(
+    {
+      kind: 'web',
+      title: `localhost:${localPort}`,
+      url: `http://127.0.0.1:${localPort}`,
+    },
+    activeDeskId.value
+  )
 }
 
 function openFileOrEditor(filePath: string, line?: number) {
   const lower = filePath.toLowerCase()
   if (/\.(png|jpe?g|webp|gif|svg)$/.test(lower)) {
-    previewTarget.value = {
-      kind: 'image',
-      title: filePath.split(/[/\\]/).pop() || filePath,
-      filePath,
-    }
-    nextTick(fitTerminalAndNotifyPty)
+    gridStore.openPreview(
+      {
+        kind: 'image',
+        title: filePath.split(/[/\\]/).pop() || filePath,
+        filePath,
+      },
+      activeDeskId.value
+    )
     return
   }
   if (/\.md$/.test(lower)) {
-    previewTarget.value = {
-      kind: 'markdown',
-      title: filePath.split(/[/\\]/).pop() || filePath,
-      filePath,
-    }
-    nextTick(fitTerminalAndNotifyPty)
+    gridStore.openPreview(
+      {
+        kind: 'markdown',
+        title: filePath.split(/[/\\]/).pop() || filePath,
+        filePath,
+      },
+      activeDeskId.value
+    )
     return
   }
   editorInitialFile.value = filePath
@@ -503,6 +506,34 @@ const paneMenuRoot = ref<HTMLElement | null>(null)
 const agentMenuRoot = ref<HTMLElement | null>(null)
 const continueMenuRoot = ref<HTMLElement | null>(null)
 const deskMenuRoot = ref<HTMLElement | null>(null)
+const continueMenuPopup = ref<HTMLElement | null>(null)
+const deskMenuPopup = ref<HTMLElement | null>(null)
+const continueMenuStyle = ref<Record<string, string>>({})
+const deskMenuStyle = ref<Record<string, string>>({})
+
+function anchoredUpStyle(root: HTMLElement | null, minWidthPx = 176): Record<string, string> {
+  if (!root) return {}
+  const rect = root.getBoundingClientRect()
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - minWidthPx - 8))
+  const bottom = Math.max(8, window.innerHeight - rect.top + 4)
+  return { left: `${left}px`, bottom: `${bottom}px` }
+}
+
+function toggleContinueMenu() {
+  showContinueMenu.value = !showContinueMenu.value
+  if (showContinueMenu.value) {
+    showDeskMenu.value = false
+    continueMenuStyle.value = anchoredUpStyle(continueMenuRoot.value, 184)
+  }
+}
+
+function toggleDeskMenu() {
+  showDeskMenu.value = !showDeskMenu.value
+  if (showDeskMenu.value) {
+    showContinueMenu.value = false
+    deskMenuStyle.value = anchoredUpStyle(deskMenuRoot.value, 176)
+  }
+}
 const cwdInput = ref('')
 const cwdDirs = ref<string[]>([])
 const cwdLoading = ref(false)
@@ -526,10 +557,10 @@ function closeMenuOnOutsidePointer(event: PointerEvent) {
   if (!agentMenuRoot.value?.contains(event.target as Node)) {
     showAgentMenu.value = false
   }
-  if (!continueMenuRoot.value?.contains(event.target as Node)) {
+  if (!continueMenuRoot.value?.contains(event.target as Node) && !continueMenuPopup.value?.contains(event.target as Node)) {
     showContinueMenu.value = false
   }
-  if (!deskMenuRoot.value?.contains(event.target as Node)) {
+  if (!deskMenuRoot.value?.contains(event.target as Node) && !deskMenuPopup.value?.contains(event.target as Node)) {
     showDeskMenu.value = false
   }
 }
@@ -1547,10 +1578,10 @@ async function pasteLatestFromDeskClipboard() {
             <button
               type="button"
               class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted"
-              @click="showPaneMenu = false; previewTarget = previewTarget ? null : { kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : windowLocationOrigin() }; nextTick(fitTerminalAndNotifyPty)"
+              @click="showPaneMenu = false; gridStore.activePreview ? gridStore.closePreview() : gridStore.openPreview({ kind: 'web', title: 'Web Preview', url: detectedPorts[0] ? `http://127.0.0.1:${detectedPorts[0]}` : windowLocationOrigin() }, activeDeskId)"
             >
               <ArrowsPointingOutIcon class="h-3.5 w-3.5 text-primary" />
-              {{ previewTarget ? 'Close Preview Drawer' : 'Open Preview Drawer' }}
+              {{ gridStore.activePreview ? 'Close Web Preview' : 'Open Web Preview' }}
             </button>
           </div>
         </div>
@@ -1684,13 +1715,6 @@ async function pasteLatestFromDeskClipboard() {
         </button>
       </div>
     </div>
-
-      <PanePreviewDrawer
-        v-if="previewTarget"
-        :target="previewTarget"
-        :deskId="activeDeskId"
-        @close="previewTarget = null; nextTick(fitTerminalAndNotifyPty)"
-      />
     </div>
 
     <!-- Slim Combined Pane Footer -->
@@ -1717,7 +1741,7 @@ async function pasteLatestFromDeskClipboard() {
         <div ref="continueMenuRoot" class="relative shrink-0">
           <button
             type="button"
-            @click.stop="showContinueMenu = !showContinueMenu"
+            @click.stop="toggleContinueMenu"
             @keydown.esc.stop="showContinueMenu = false"
             title="Pane Actions: Editor, Git Diff, or Agent Handoff"
             :aria-expanded="showContinueMenu"
@@ -1727,12 +1751,15 @@ async function pasteLatestFromDeskClipboard() {
             <ChevronUpIcon class="h-2.5 w-2.5 shrink-0" />
           </button>
 
-          <div
-            v-if="showContinueMenu"
-            class="absolute bottom-full left-0 z-50 mb-1 min-w-44 rounded-md border border-border bg-card p-1 shadow-lg"
-            @pointerdown.stop
-            @click.stop
-          >
+          <Teleport to="body">
+            <div
+              v-if="showContinueMenu"
+              ref="continueMenuPopup"
+              :style="continueMenuStyle"
+              class="fixed z-50 min-w-44 rounded-md border border-border bg-card p-1 shadow-lg"
+              @pointerdown.stop
+              @click.stop
+            >
             <button
               type="button"
               class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] text-foreground hover:bg-muted"
@@ -1769,7 +1796,8 @@ async function pasteLatestFromDeskClipboard() {
             >
               <span class="truncate">Handoff to Pane / Queue...</span>
             </button>
-          </div>
+            </div>
+          </Teleport>
         </div>
 
         <span
@@ -1799,7 +1827,7 @@ async function pasteLatestFromDeskClipboard() {
         <div ref="deskMenuRoot" class="relative shrink-0">
           <button
             type="button"
-            @click.stop="showDeskMenu = !showDeskMenu"
+            @click.stop="toggleDeskMenu"
             @keydown.esc.stop="showDeskMenu = false"
             title="Switch machine / Desk for this pane"
             :aria-expanded="showDeskMenu"
@@ -1820,12 +1848,15 @@ async function pasteLatestFromDeskClipboard() {
             <ChevronUpIcon class="h-2.5 w-2.5 shrink-0" />
           </button>
 
-          <div
-            v-if="showDeskMenu"
-            class="absolute bottom-full left-0 z-50 mb-1 min-w-40 rounded-md border border-border bg-card p-1 shadow-lg"
-            @pointerdown.stop
-            @click.stop
-          >
+          <Teleport to="body">
+            <div
+              v-if="showDeskMenu"
+              ref="deskMenuPopup"
+              :style="deskMenuStyle"
+              class="fixed z-50 min-w-40 rounded-md border border-border bg-card p-1 shadow-lg"
+              @pointerdown.stop
+              @click.stop
+            >
             <div class="px-2 py-1 text-[9px] font-medium text-muted-foreground border-b border-border/60 mb-0.5">
               Switch Desk (Machine)
             </div>
@@ -1846,7 +1877,8 @@ async function pasteLatestFromDeskClipboard() {
               </span>
               <span v-if="activeDeskId === d.id" class="text-[10px]">✓</span>
             </button>
-          </div>
+            </div>
+          </Teleport>
         </div>
       </div>
       <Button

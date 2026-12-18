@@ -8,6 +8,7 @@ import { nextPaneIdByDelta } from '../../composables/useMobileTouchKeys'
 import TerminalPane from './TerminalPane.vue'
 import AppStreamPane from './AppStreamPane.vue'
 import MobileTouchBar from './MobileTouchBar.vue'
+import PanePreviewDrawer from './PanePreviewDrawer.vue'
 import Button from '../ui/Button.vue'
 import { CpuChipIcon, CommandLineIcon, SparklesIcon } from '@heroicons/vue/24/outline'
 
@@ -409,5 +410,12 @@ function startResize(axis: 'columns' | 'rows', dividerIndex: number, event: Poin
         </div>
       </div>
     </template>
+
+    <PanePreviewDrawer
+      v-if="gridStore.activePreview"
+      :target="gridStore.activePreview.target"
+      :deskId="gridStore.activePreview.deskId"
+      @close="gridStore.closePreview()"
+    />
   </div>
 </template>
