@@ -69,8 +69,6 @@ Modern AI-assisted development doesn't happen in a single terminal tab. You run 
 
 ```bash
 npx @nio-labs/nio-cm
-# or
-npx niocm
 ```
 
 Auto-detects your OS/arch, verifies the native binary via SHA-256 checksums, caches it in `~/.niocm/bin`, and launches the daemon on `http://localhost:1422`.
