@@ -478,7 +478,7 @@ function saveEdit() {
             <circle cx="1330" cy="1235" r="130" fill="white"/>
           </svg>
         </div>
-        <span class="hidden min-[400px]:inline text-foreground font-normal text-sm tracking-tight whitespace-nowrap">
+        <span class="app-brand-name hidden sm:inline text-foreground font-normal text-sm tracking-tight whitespace-nowrap">
           NioCM
         </span>
         <Badge variant="outline" class="hidden md:inline-flex text-[9px] px-1.5 py-0 h-4 border-border font-normal bg-muted/40 text-muted-foreground whitespace-nowrap">
@@ -496,7 +496,8 @@ function saveEdit() {
         class="h-7 px-2 sm:px-2.5 text-[11px] gap-1 font-normal whitespace-nowrap shrink-0"
       >
         <CpuChipIcon class="w-3.5 h-3.5 shrink-0" />
-        <span class="max-w-[84px] sm:max-w-none truncate">+ {{ settingsStore.activeAgentLabel }}</span>
+        <span class="app-agent-label hidden min-[460px]:inline max-w-[84px] sm:max-w-none truncate">+ {{ settingsStore.activeAgentLabel }}</span>
+        <span class="app-agent-plus min-[460px]:hidden">+</span>
       </Button>
 
       <!-- Add Regular Shell -->
@@ -1206,6 +1207,17 @@ function saveEdit() {
 @media (display-mode: standalone) {
   .app-brand {
     display: none;
+  }
+}
+
+@media (display-mode: window-controls-overlay) and (max-width: 720px) {
+  .app-brand-name,
+  .app-agent-label {
+    display: none;
+  }
+
+  .app-agent-plus {
+    display: inline;
   }
 }
 
