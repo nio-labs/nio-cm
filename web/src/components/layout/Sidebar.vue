@@ -1055,8 +1055,8 @@ function saveEdit() {
           : 'h-7 w-full justify-start gap-2 px-2 text-[11px] text-muted-foreground hover:text-foreground'"
         :title="isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'"
       >
-        <ChevronDoubleLeftIcon v-if="isCollapsed" class="w-4 h-4" />
-        <ChevronDoubleRightIcon v-else class="w-4 h-4" />
+        <ChevronDoubleRightIcon v-if="isCollapsed" class="w-4 h-4" />
+        <ChevronDoubleLeftIcon v-else class="w-4 h-4" />
         <span v-if="!isCollapsed">Collapse sidebar</span>
       </Button>
     </div>

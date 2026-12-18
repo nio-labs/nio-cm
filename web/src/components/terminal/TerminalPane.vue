@@ -1005,9 +1005,11 @@ onMounted(async () => {
     // Listen for terminal output
     unbindOutput = ws.onEvent('pty_output', (payload) => {
       if (payload.sessionId === props.pane.sessionId && term) {
-        const visible = payload.data
-          ? payload.data
-              .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+        const withoutOsc = payload.data
+          ? payload.data.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+          : ''
+        const visible = withoutOsc
+          ? withoutOsc
               .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
               .trim()
           : ''
@@ -1038,7 +1040,7 @@ onMounted(async () => {
             }
           }
         }
-        if (payload.data?.includes('\x07')) {
+        if (withoutOsc.includes('\x07')) {
           quickRepliesDismissed.value = false
           paneStatus.value = 'needs_input'
           notifyPaneEvent(

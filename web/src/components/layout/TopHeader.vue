@@ -41,7 +41,7 @@ const ProjectLauncherModal = defineAsyncComponent(() => import('../terminal/Proj
 const ShortcutsModal = defineAsyncComponent(() => import('../terminal/ShortcutsModal.vue'))
 const OnboardingModal = defineAsyncComponent(() => import('../terminal/OnboardingModal.vue'))
 import type { HandoffDraft } from '../terminal/HandoffModal.vue'
-import { CpuChipIcon, PlusIcon, CommandLineIcon, Cog6ToothIcon, FolderOpenIcon, ClipboardDocumentListIcon, ArrowTopRightOnSquareIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
+import { CpuChipIcon, PlusIcon, CommandLineIcon, Cog6ToothIcon, FolderOpenIcon, ClipboardDocumentListIcon, ArrowTopRightOnSquareIcon, MagnifyingGlassIcon, WrenchScrewdriverIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
 const gridStore = useGridStore()
@@ -82,7 +82,7 @@ const showLauncherModal = ref(false)
 const showShortcutsModal = ref(false)
 const showOnboardingModal = ref(false)
 const showToolsMenu = ref(false)
-const showLayoutMenu = ref(false)
+const toolsMenuRef = ref<HTMLElement | null>(null)
 const { matches: matchesKeybinding } = useKeybindings()
 
 function toggleFileExplorer() {
@@ -199,6 +199,10 @@ function handlePaletteShortcut(ev: KeyboardEvent) {
     openQuickSearch('files')
     return
   }
+  if (showToolsMenu.value && ev.key === 'Escape') {
+    showToolsMenu.value = false
+    return
+  }
   if (matchesKeybinding('quick_history', ev)) {
     ev.preventDefault()
     openQuickSearch('history')
@@ -242,14 +246,23 @@ function handleOpenAssembleEvent(e: Event) {
   showAssembleModal.value = true
 }
 
+function handleToolsOutsidePointerDown(ev: PointerEvent) {
+  if (!showToolsMenu.value) return
+  const target = ev.target as Node | null
+  if (target && toolsMenuRef.value?.contains(target)) return
+  showToolsMenu.value = false
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handlePaletteShortcut)
+  window.addEventListener('pointerdown', handleToolsOutsidePointerDown, true)
   window.addEventListener('nio:open-handoff', handleOpenHandoffEvent)
   window.addEventListener('nio:open-assemble', handleOpenAssembleEvent)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handlePaletteShortcut)
+  window.removeEventListener('pointerdown', handleToolsOutsidePointerDown, true)
   window.removeEventListener('nio:open-handoff', handleOpenHandoffEvent)
   window.removeEventListener('nio:open-assemble', handleOpenAssembleEvent)
 })
@@ -454,10 +467,10 @@ function saveEdit() {
 </script>
 
 <template>
-  <header class="app-toolbar h-11 border-b border-border bg-card/80 backdrop-blur px-2 flex items-center justify-between select-none shrink-0 z-30">
-    <!-- Left: Branding & Session info -->
-    <div class="flex items-center gap-3">
-      <div class="flex items-center gap-2 tracking-tight text-sm">
+  <header class="app-toolbar h-11 border-b border-border bg-card/80 backdrop-blur px-2 sm:px-3 flex items-center justify-between gap-2 select-none shrink-0 z-30">
+    <!-- Left: Branding & Primary Spawn Actions -->
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="app-brand flex items-center gap-2 tracking-tight text-sm min-w-0 shrink-0">
         <div class="h-6 w-6 rounded-sm overflow-hidden flex items-center justify-center shadow-xs shrink-0">
           <svg viewBox="0 0 2042 2042" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" style="color-scheme: light dark;">
             <rect width="2042" height="2042" rx="300" fill="#008080" style="fill: #008080 !important;" />
@@ -465,42 +478,14 @@ function saveEdit() {
             <circle cx="1330" cy="1235" r="130" fill="white"/>
           </svg>
         </div>
-        <span class="text-foreground font-normal text-sm tracking-tight">
+        <span class="hidden min-[400px]:inline text-foreground font-normal text-sm tracking-tight whitespace-nowrap">
           NioCM
         </span>
-        <Badge variant="outline" class="hidden sm:inline-flex text-[9px] px-1.5 py-0 h-4 border-border font-normal bg-muted/40 text-muted-foreground whitespace-nowrap">
+        <Badge variant="outline" class="hidden md:inline-flex text-[9px] px-1.5 py-0 h-4 border-border font-normal bg-muted/40 text-muted-foreground whitespace-nowrap">
           Agentic Terminal
         </Badge>
       </div>
 
-      <div class="hidden sm:block h-4 w-px bg-border mx-1"></div>
-
-      <!-- Current Session Name -->
-      <div class="workspace-name hidden sm:flex items-center gap-1.5 text-xs whitespace-nowrap">
-        <FolderOpenIcon class="w-3.5 h-3.5 text-muted-foreground" />
-        <template v-if="!isEditingSession">
-          <span 
-            @dblclick="startEdit"
-            title="Double-click to rename session"
-            class="font-normal text-foreground hover:text-primary transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-muted/60"
-          >
-            {{ sessionStore.activeSession.name }}
-          </span>
-        </template>
-        <template v-else>
-          <input
-            ref="sessionInput"
-            v-model="sessionNameInput"
-            @blur="saveEdit"
-            @keyup.enter="saveEdit"
-            class="h-6 px-1.5 bg-background border border-primary rounded text-xs outline-none w-36"
-          />
-        </template>
-      </div>
-    </div>
-
-    <!-- Right: Actions & Settings -->
-    <div class="flex items-center gap-1.5">
       <!-- Add Default AI Agent -->
       <Button 
         variant="default" 
@@ -508,10 +493,10 @@ function saveEdit() {
         @click="gridStore.addAgentPane()"
         :disabled="gridStore.activePanes.length >= MAX_PANES"
         :title="`Spawn ${settingsStore.activeAgentLabel} Agent Pane (Alt+N)`"
-        class="h-7 px-2 sm:px-2.5 text-xs gap-1 font-normal whitespace-nowrap shrink-0"
+        class="h-7 px-2 sm:px-2.5 text-[11px] gap-1 font-normal whitespace-nowrap shrink-0"
       >
-        <CpuChipIcon class="w-3.5 h-3.5" />
-        <span>+ {{ settingsStore.activeAgentLabel }}</span>
+        <CpuChipIcon class="w-3.5 h-3.5 shrink-0" />
+        <span class="max-w-[84px] sm:max-w-none truncate">+ {{ settingsStore.activeAgentLabel }}</span>
       </Button>
 
       <!-- Add Regular Shell -->
@@ -521,85 +506,66 @@ function saveEdit() {
         @click="gridStore.addShellPane()"
         :disabled="gridStore.activePanes.length >= MAX_PANES"
         title="Spawn Shell Pane (Alt+Shift+N)"
-        class="h-7 px-2 sm:px-2.5 text-xs gap-1 font-normal whitespace-nowrap shrink-0"
+        class="h-7 px-2 sm:px-2.5 text-[11px] gap-1 font-normal whitespace-nowrap shrink-0"
       >
-        <PlusIcon class="w-3.5 h-3.5" />
+        <PlusIcon class="w-3.5 h-3.5 shrink-0" />
         <span class="hidden sm:inline">Shell</span>
       </Button>
+    </div>
+
+    <!-- Right: Command Palette, Tools & Settings -->
+    <div class="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
 
 
-      <!-- Command Palette Pill -->
+      <!-- Command Palette Pill (icon-only below md, full pill on md+) -->
       <Button
         variant="outline"
         size="sm"
         @click="showCommandPalette = !showCommandPalette"
         title="Command Palette & @desk Router (Ctrl+K)"
-        class="h-7 px-2.5 gap-2 text-[11px] font-normal text-muted-foreground hover:text-foreground hidden md:inline-flex whitespace-nowrap"
+        class="h-7 px-2 md:px-2.5 gap-2 text-[11px] font-normal text-muted-foreground hover:text-foreground inline-flex whitespace-nowrap shrink-0"
       >
-        <MagnifyingGlassIcon class="w-3 h-3 opacity-70" />
-        <span>Command Palette</span>
-        <kbd class="px-1.5 py-0.5 rounded bg-muted text-[9px] font-mono text-muted-foreground">Ctrl+K</kbd>
+        <MagnifyingGlassIcon class="w-3.5 h-3.5 md:w-3 md:h-3 opacity-80 md:opacity-70 shrink-0" />
+        <span class="hidden md:inline">Command Palette</span>
+        <kbd class="hidden md:inline px-1.5 py-0.5 rounded bg-muted text-[9px] font-mono text-muted-foreground">Ctrl+K</kbd>
       </Button>
 
-      <!-- Layout Presets Dropdown -->
-      <div class="relative shrink-0 hidden sm:block">
-        <Button
-          :variant="showLayoutMenu ? 'secondary' : 'ghost'"
-          size="sm"
-          @click.stop="showLayoutMenu = !showLayoutMenu; showToolsMenu = false"
-          title="Workspace Layout Presets"
-          class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-        >
-          <span>Layout</span>
-          <span class="text-[9px] opacity-70">▾</span>
-        </Button>
-        <div v-if="showLayoutMenu" class="fixed inset-0 z-40" @click="showLayoutMenu = false"></div>
-        <div
-          v-if="showLayoutMenu"
-          class="absolute right-0 top-full z-50 mt-1.5 w-44 rounded-xl border border-border bg-card p-1.5 shadow-2xl space-y-0.5 text-[11px]"
-          @click.stop
-        >
-          <button
-            v-for="preset in (['1x1', '1+1', '1+2', '2x2', '3-col'] as const)"
-            :key="preset"
-            type="button"
-            class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted font-mono"
-            @click="showLayoutMenu = false; gridStore.applyQuickPreset(preset)"
-          >
-            <span>{{ preset }}</span>
-            <span class="text-[10px] font-sans text-muted-foreground">Preset</span>
-          </button>
-          <div class="my-1 border-t border-border/60"></div>
-          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showLayoutMenu = false; showProfilesModal = true">
-            <span>Saved Profiles</span><span class="text-[10px] text-muted-foreground">Manage</span>
-          </button>
-        </div>
-      </div>
-
       <!-- Tools Dropdown -->
-      <div class="relative shrink-0">
+      <div ref="toolsMenuRef" class="relative shrink-0">
         <Button
           :variant="showToolsMenu ? 'secondary' : 'ghost'"
           size="sm"
-          @click.stop="showToolsMenu = !showToolsMenu; showLayoutMenu = false"
+          @click.stop="showToolsMenu = !showToolsMenu"
           title="More Workspace & Agent Tools"
-          class="h-7 px-2 gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+          class="h-7 px-1.5 sm:px-2 gap-1 sm:gap-1.5 text-[11px] text-muted-foreground hover:text-foreground"
         >
-          <span>Tools</span>
+          <WrenchScrewdriverIcon class="w-3.5 h-3.5 shrink-0" />
+          <span class="hidden sm:inline">Tools</span>
           <span v-if="tunnelStore.activeCount > 0 || queueStore.queuedCount > 0 || gridStore.broadcastPaneIds.length > 0" class="h-1.5 w-1.5 rounded-full bg-primary"></span>
-          <span class="text-[9px] opacity-70">▾</span>
+          <ChevronDownIcon class="w-3.5 h-3.5 opacity-75 shrink-0" />
         </Button>
 
         <div
           v-if="showToolsMenu"
-          class="fixed inset-0 z-40"
-          @click="showToolsMenu = false"
-        ></div>
-        <div
-          v-if="showToolsMenu"
-          class="absolute right-0 top-full z-50 mt-1.5 w-60 max-h-[75dvh] overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-2xl space-y-0.5 text-[11px]"
+          class="absolute right-0 top-full z-50 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-2xl space-y-0.5 text-[11px]"
           @click.stop
         >
+          <div class="px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Layout</div>
+          <div class="grid grid-cols-5 gap-1 px-1.5 pb-1">
+            <button
+              v-for="preset in (['1x1', '1+1', '1+2', '2x2', '3-col'] as const)"
+              :key="preset"
+              type="button"
+              class="rounded border border-border/70 bg-background/60 px-1 py-1 text-center font-mono text-[10px] hover:bg-muted"
+              @click="showToolsMenu = false; gridStore.applyQuickPreset(preset)"
+            >
+              {{ preset }}
+            </button>
+          </div>
+          <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; showProfilesModal = true">
+            <span>Saved Layout Profiles</span><span class="text-[10px] text-muted-foreground">Manage</span>
+          </button>
+          <div class="my-1 border-t border-border/60"></div>
           <div class="px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Workspace &amp; Git</div>
           <button type="button" class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-muted" @click="showToolsMenu = false; toggleFileExplorer()">
             <span>Workspace Files</span><span class="text-[10px] text-muted-foreground">Explorer</span>
@@ -660,17 +626,6 @@ function saveEdit() {
           </button>
         </div>
       </div>
-
-      <!-- Keyboard Shortcuts -->
-      <Button
-        variant="ghost"
-        size="icon"
-        @click="showShortcutsModal = true"
-        title="Keyboard Shortcuts & Keybindings (Ctrl+/)"
-        class="h-7 w-7 text-xs font-mono text-muted-foreground hover:text-foreground shrink-0"
-      >
-        ?
-      </Button>
 
       <!-- Settings Dialog Button -->
       <Button
@@ -773,6 +728,15 @@ function saveEdit() {
                 </template>
                 <p v-if="installError" role="alert" class="text-destructive">{{ installError }}</p>
                 <Button v-if="needRefresh" variant="outline" size="sm" @click="showSettingsModal = false; reviewUpdate()">Review available update</Button>
+              </div>
+
+              <div class="rounded-lg border border-border/60 bg-muted/40 p-3.5 space-y-2">
+                <p class="font-medium text-foreground">Help &amp; Shortcuts</p>
+                <p class="text-[11px] text-muted-foreground">View keyboard shortcuts, keybindings, and quick-start onboarding.</p>
+                <div class="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" @click="showSettingsModal = false; showShortcutsModal = true">Keyboard Shortcuts (Ctrl+/)</Button>
+                  <Button variant="outline" size="sm" @click="showSettingsModal = false; showOnboardingModal = true">Quick-Start Wizard</Button>
+                </div>
               </div>
             </div>
 
@@ -1239,6 +1203,12 @@ function saveEdit() {
 </template>
 
 <style scoped>
+@media (display-mode: standalone) {
+  .app-brand {
+    display: none;
+  }
+}
+
 @media (display-mode: window-controls-overlay) {
   .app-toolbar {
     height: max(2.75rem, env(titlebar-area-height, 0px));

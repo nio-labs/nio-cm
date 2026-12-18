@@ -82,13 +82,13 @@ function triggerKey(key: TouchKeyId) {
     </div>
 
     <!-- Primary Touch Accessory Bar -->
-    <div class="flex items-center gap-1">
+    <div class="flex items-start gap-1">
       <button
         type="button"
         :disabled="!hasSession"
         title="Sticky Ctrl modifier"
         @pointerdown.prevent="ctrlActive = !ctrlActive"
-        class="px-2.5 py-1.5 rounded-md text-[11px] font-mono font-semibold border transition-colors active:scale-95 disabled:opacity-40 shrink-0"
+        class="h-8 inline-flex items-center justify-center px-2.5 rounded-md text-[11px] font-mono font-semibold border transition-colors active:scale-95 disabled:opacity-40 shrink-0"
         :class="
           ctrlActive
             ? 'bg-primary text-primary-foreground border-primary shadow-xs'
@@ -106,7 +106,7 @@ function triggerKey(key: TouchKeyId) {
           :disabled="!hasSession"
           :title="btn.title"
           @pointerdown.prevent="triggerKey(btn.id)"
-          class="min-w-[2.1rem] px-2 py-1.5 rounded-md text-[12px] font-mono font-medium border transition-colors active:scale-95 disabled:opacity-40 shrink-0"
+          class="h-8 inline-flex items-center justify-center min-w-[2.1rem] px-2 rounded-md text-[12px] font-mono font-medium border transition-colors active:scale-95 disabled:opacity-40 shrink-0"
           :class="
             btn.accent
               ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
@@ -121,7 +121,7 @@ function triggerKey(key: TouchKeyId) {
           :disabled="!hasSession"
           title="Paste from clipboard"
           @pointerdown.prevent="emit('paste-clipboard')"
-          class="px-2.5 py-1.5 rounded-md text-[11px] font-medium border border-border bg-background text-foreground active:scale-95 disabled:opacity-40 shrink-0"
+          class="h-8 inline-flex items-center justify-center px-2.5 rounded-md text-[11px] font-medium border border-border bg-background text-foreground active:scale-95 disabled:opacity-40 shrink-0"
         >
           Paste
         </button>
@@ -133,7 +133,7 @@ function triggerKey(key: TouchKeyId) {
             type="button"
             title="Previous Pane"
             @pointerdown.prevent="emit('switch-pane', -1)"
-            class="px-2 py-1.5 rounded-md text-[12px] font-semibold border border-border bg-background text-foreground active:scale-95"
+            class="h-8 inline-flex items-center justify-center px-2 rounded-md text-[12px] font-semibold border border-border bg-background text-foreground active:scale-95"
           >
             ‹
           </button>
@@ -141,7 +141,7 @@ function triggerKey(key: TouchKeyId) {
             type="button"
             title="Next Pane"
             @pointerdown.prevent="emit('switch-pane', 1)"
-            class="px-2 py-1.5 rounded-md text-[12px] font-semibold border border-border bg-background text-foreground active:scale-95"
+            class="h-8 inline-flex items-center justify-center px-2 rounded-md text-[12px] font-semibold border border-border bg-background text-foreground active:scale-95"
           >
             ›
           </button>
@@ -150,7 +150,7 @@ function triggerKey(key: TouchKeyId) {
           type="button"
           title="Focus Terminal Keyboard"
           @pointerdown.prevent="emit('focus-terminal')"
-          class="px-2 py-1.5 rounded-md text-[12px] border border-border bg-muted/60 text-foreground active:scale-95"
+          class="h-8 inline-flex items-center justify-center px-2 rounded-md text-[12px] border border-border bg-muted/60 text-foreground active:scale-95"
         >
           ⌨
         </button>
@@ -158,3 +158,13 @@ function triggerKey(key: TouchKeyId) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+</style>

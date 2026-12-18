@@ -81,7 +81,33 @@ export function usePwa() {
   }
 
   async function reloadToUpdate() {
-    await updateServiceWorker?.(true)
+    needRefresh.value = false
+    showUpdateDialog.value = false
+    let reloaded = false
+    const doReload = () => {
+      if (reloaded) return
+      reloaded = true
+      window.location.reload()
+    }
+    const fallbackTimer = window.setTimeout(doReload, 1200)
+    try {
+      if (updateServiceWorker) {
+        await Promise.race([
+          updateServiceWorker(true),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1000)),
+        ])
+      }
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration()
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 300))
+        }
+      }
+    } finally {
+      window.clearTimeout(fallbackTimer)
+      doReload()
+    }
   }
 
   return {
